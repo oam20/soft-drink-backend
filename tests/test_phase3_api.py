@@ -179,3 +179,87 @@ def test_admin_rbac_and_stock_adjustment_audit(client):
     actions = [entry["action"] for entry in audit.json()]
     assert "stock.adjust" in actions
     assert "product.create" in actions
+
+
+def test_admin_product_image_upload_uses_product_name_bucket(client, monkeypatch):
+    from app.core.config import get_settings
+
+    settings = get_settings()
+    monkeypatch.setattr(settings, "SUPABASE_SERVICE_ROLE_KEY", "test-service-role")
+    monkeypatch.setattr(settings, "SUPABASE_PRODUCTS_BUCKET", "products")
+
+    captured: list[tuple[str, str]] = []
+
+    class FakeResp:
+        def __init__(self, status_code=200, text="ok"):
+            self.status_code = status_code
+            self.text = text
+
+    class FakeClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def post(self, url, headers=None, content=None, json=None):
+            captured.append(("POST", url))
+            return FakeResp(200)
+
+        def delete(self, url, headers=None):
+            captured.append(("DELETE", url))
+            return FakeResp(200)
+
+    monkeypatch.setattr("app.services.storage_service.httpx.Client", FakeClient)
+
+    csrf = _get_csrf(client)
+    login = client.post(
+        "/api/v1/auth/login",
+        headers={"X-CSRF-Token": csrf},
+        json={"email": "admin@solara.example", "password": "AdminSolara#2026!"},
+    )
+    assert login.status_code == 200
+
+    created = client.post(
+        "/api/v1/admin/products",
+        headers={"X-CSRF-Token": csrf},
+        json={
+            "slug": "mango-fizz-spark",
+            "name": "Mango Fizz Spark",
+            "hsn_code": "22021010",
+            "gst_rate_bps": 1800,
+            "status": "active",
+        },
+    )
+    assert created.status_code == 201
+    prod_id = created.json()["id"]
+
+    upload = client.post(
+        f"/api/v1/admin/products/{prod_id}/media/upload",
+        headers={"X-CSRF-Token": csrf},
+        files={"file": ("random-upload.png", b"\x89PNG\r\n\x1a\nfake", "image/png")},
+        data={"replace_primary": "true"},
+    )
+    assert upload.status_code == 201
+    media_list = upload.json()["media"]
+    assert len(media_list) == 1
+    assert media_list[0]["url"].endswith("/storage/v1/object/public/products/mango-fizz-spark.png")
+    assert any(
+        m == "POST" and u.endswith("/storage/v1/object/products/mango-fizz-spark.png")
+        for m, u in captured
+    )
+
+    media_id = media_list[0]["id"]
+    deleted = client.delete(
+        f"/api/v1/admin/products/{prod_id}/media/{media_id}",
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert deleted.status_code == 200
+    assert deleted.json()["media"] == []
+    assert any(
+        m == "DELETE" and u.endswith("/storage/v1/object/products/mango-fizz-spark.png")
+        for m, u in captured
+    )

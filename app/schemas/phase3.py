@@ -90,11 +90,13 @@ class AddressOut(AddressInput):
 class MediaOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
+    id: UUID | None = None
     kind: Literal["image", "video"]
     url: str
     alt: str | None = None
     width: int | None = None
     height: int | None = None
+    sort_order: int = 0
 
 
 class VariantOut(BaseModel):

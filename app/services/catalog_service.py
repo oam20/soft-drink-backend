@@ -1,6 +1,7 @@
 from uuid import UUID
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
+from app.core.config import Settings
 from app.core.problems import ProblemException
 from app.core.security import utc_now
 from app.models import (
@@ -14,6 +15,10 @@ from app.models import (
     User,
 )
 from app.schemas.phase3 import ProductInput, StockAdjustmentInput, VariantInput
+from app.services.storage_service import (
+    delete_product_image_from_supabase,
+    upload_product_image_to_supabase,
+)
 
 
 def _active_reserved_qty(db: Session, variant_id: UUID) -> int:
@@ -74,6 +79,7 @@ def serialize_product(
         for v in product.variants
         if include_inactive_variants or v.is_active
     ]
+    ordered_media = sorted(product.media, key=lambda m: (m.sort_order, m.created_at))
     return {
         "id": product.id,
         "slug": product.slug,
@@ -88,13 +94,15 @@ def serialize_product(
         "theme_color": product.theme_color,
         "media": [
             {
+                "id": m.id,
                 "kind": m.kind,
                 "url": m.url,
                 "alt": m.alt,
                 "width": m.width,
                 "height": m.height,
+                "sort_order": m.sort_order,
             }
-            for m in product.media
+            for m in ordered_media
         ],
         "variants": variants,
         "seo": {
@@ -318,6 +326,168 @@ def update_product(
     return serialize_product(
         db,
         product,
+        include_inactive_variants=True,
+        include_admin_stock=True,
+    )
+
+
+def attach_product_image(
+    db: Session,
+    product_id: UUID,
+    *,
+    file_bytes: bytes,
+    content_type: str,
+    alt: str | None,
+    replace_primary: bool,
+    actor: User,
+    ip: str | None,
+    settings: Settings,
+) -> dict:
+    product = db.scalar(
+        select(Product)
+        .options(
+            selectinload(Product.variants),
+            selectinload(Product.media),
+        )
+        .where(Product.id == product_id)
+    )
+    if not product:
+        raise ProblemException(
+            status_code=404,
+            code="not_found",
+            title="Product not found",
+        )
+
+    ordered_media = sorted(product.media, key=lambda m: (m.sort_order, m.created_at))
+    gallery_index = 1 if (replace_primary or not ordered_media) else len(ordered_media) + 1
+
+    object_name, public_url = upload_product_image_to_supabase(
+        file_bytes=file_bytes,
+        content_type=content_type,
+        product_name=product.name,
+        gallery_index=gallery_index,
+        settings=settings,
+    )
+
+    resolved_alt = (alt or "").strip() or product.name
+    if replace_primary and ordered_media:
+        primary = ordered_media[0]
+        if primary.url != public_url:
+            delete_product_image_from_supabase(url=primary.url, settings=settings)
+        primary.url = public_url
+        primary.alt = resolved_alt
+        primary.kind = "image"
+        primary.sort_order = 1
+    else:
+        db.add(
+            Media(
+                product_id=product.id,
+                kind="image",
+                url=public_url,
+                alt=resolved_alt,
+                sort_order=gallery_index,
+            )
+        )
+
+    _record_audit(
+        db,
+        actor_id=actor.id,
+        action="product.media.upload",
+        entity_type="product",
+        entity_id=str(product.id),
+        before=None,
+        after={
+            "object_name": object_name,
+            "url": public_url,
+            "replace_primary": replace_primary,
+        },
+        ip=ip,
+    )
+    db.commit()
+    db.expire_all()
+    refreshed = db.scalar(
+        select(Product)
+        .options(
+            selectinload(Product.variants),
+            selectinload(Product.media),
+        )
+        .where(Product.id == product.id)
+    )
+    return serialize_product(
+        db,
+        refreshed,
+        include_inactive_variants=True,
+        include_admin_stock=True,
+    )
+
+
+def delete_product_media(
+    db: Session,
+    product_id: UUID,
+    media_id: UUID,
+    *,
+    actor: User,
+    ip: str | None,
+    settings: Settings,
+) -> dict:
+    product = db.scalar(
+        select(Product)
+        .options(
+            selectinload(Product.variants),
+            selectinload(Product.media),
+        )
+        .where(Product.id == product_id)
+    )
+    if not product:
+        raise ProblemException(
+            status_code=404,
+            code="not_found",
+            title="Product not found",
+        )
+
+    target = next((m for m in product.media if m.id == media_id), None)
+    if not target:
+        raise ProblemException(
+            status_code=404,
+            code="not_found",
+            title="Media item not found",
+        )
+
+    removed_url = target.url
+    db.delete(target)
+    db.flush()
+
+    remaining = sorted(
+        [m for m in product.media if m.id != media_id],
+        key=lambda m: (m.sort_order, m.created_at),
+    )
+    for idx, item in enumerate(remaining):
+        item.sort_order = idx + 1
+
+    _record_audit(
+        db,
+        actor_id=actor.id,
+        action="product.media.delete",
+        entity_type="product",
+        entity_id=str(product.id),
+        before={"media_id": str(media_id), "url": removed_url},
+        after=None,
+        ip=ip,
+    )
+    db.commit()
+    delete_product_image_from_supabase(url=removed_url, settings=settings)
+
+    refreshed = db.scalar(
+        select(Product)
+        .options(
+            selectinload(Product.variants),
+            selectinload(Product.media),
+        )
+        .where(Product.id == product.id)
+    )
+    return serialize_product(
+        db,
+        refreshed,
         include_inactive_variants=True,
         include_admin_stock=True,
     )

@@ -1,5 +1,5 @@
 from uuid import UUID
-from fastapi import APIRouter, Depends, Query, Request, status
+from fastapi import APIRouter, Depends, File, Form, Query, Request, UploadFile, status
 from sqlalchemy.orm import Session
 from app.core.config import Settings, get_settings
 from app.core.database import get_db
@@ -111,6 +111,60 @@ def admin_archive_product(
 ) -> None:
     catalog_service.archive_product(
         db, product_id, actor=admin, ip=_client_ip(request)
+    )
+
+
+@router.post(
+    "/products/{product_id}/media/upload",
+    status_code=status.HTTP_201_CREATED,
+    response_model=ProductOut,
+    dependencies=[Depends(verify_csrf)],
+)
+async def admin_upload_product_image(
+    product_id: UUID,
+    request: Request,
+    file: UploadFile = File(...),
+    alt: str | None = Form(default=None),
+    replace_primary: bool = Form(default=True),
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+    settings: Settings = Depends(get_settings),
+):
+    file_bytes = await file.read()
+    content_type = file.content_type or "application/octet-stream"
+    return catalog_service.attach_product_image(
+        db,
+        product_id,
+        file_bytes=file_bytes,
+        content_type=content_type,
+        alt=alt,
+        replace_primary=replace_primary,
+        actor=admin,
+        ip=_client_ip(request),
+        settings=settings,
+    )
+
+
+@router.delete(
+    "/products/{product_id}/media/{media_id}",
+    response_model=ProductOut,
+    dependencies=[Depends(verify_csrf)],
+)
+def admin_delete_product_media(
+    product_id: UUID,
+    media_id: UUID,
+    request: Request,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+    settings: Settings = Depends(get_settings),
+):
+    return catalog_service.delete_product_media(
+        db,
+        product_id,
+        media_id,
+        actor=admin,
+        ip=_client_ip(request),
+        settings=settings,
     )
 
 

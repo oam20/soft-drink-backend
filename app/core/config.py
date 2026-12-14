@@ -33,7 +33,17 @@ class Settings(BaseSettings):
     ASSET_BASE_URL: str = (
         "https://ntezwobrqzxivwyrufof.supabase.co/storage/v1/object/public/brand"
     )
+    SUPABASE_URL: str = "https://ntezwobrqzxivwyrufof.supabase.co"
+    SUPABASE_SERVICE_ROLE_KEY: str = ""
+    SUPABASE_PRODUCTS_BUCKET: str = "products"
+    PRODUCT_ASSET_BASE_URL: str = ""
     SELLER_STATE_CODE: str = "27"
+
+    @property
+    def product_asset_base_url(self) -> str:
+        if self.PRODUCT_ASSET_BASE_URL.strip():
+            return self.PRODUCT_ASSET_BASE_URL.rstrip("/")
+        return f"{self.SUPABASE_URL.rstrip('/')}/storage/v1/object/public/{self.SUPABASE_PRODUCTS_BUCKET}"
     SELLER_GSTIN: str = "27AABCS0000A1Z5"
     SELLER_FSSAI: str = "10026022000001"
 
