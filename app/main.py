@@ -3,7 +3,17 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from app.core.config import get_settings
 from app.core.problems import register_problem_handlers
-from app.routers import account, admin, auth, catalog, health
+from app.routers import (
+    account,
+    admin,
+    auth,
+    cart,
+    catalog,
+    checkout,
+    health,
+    orders,
+    webhooks,
+)
 
 settings = get_settings()
 
@@ -39,4 +49,8 @@ app.include_router(health.router, prefix=settings.API_PREFIX)
 app.include_router(auth.router, prefix=settings.API_PREFIX)
 app.include_router(account.router, prefix=settings.API_PREFIX)
 app.include_router(catalog.router, prefix=settings.API_PREFIX)
+app.include_router(cart.router, prefix=settings.API_PREFIX)
+app.include_router(checkout.router, prefix=settings.API_PREFIX)
+app.include_router(orders.router, prefix=settings.API_PREFIX)
+app.include_router(webhooks.router, prefix=settings.API_PREFIX)
 app.include_router(admin.router, prefix=settings.API_PREFIX)

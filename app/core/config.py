@@ -22,6 +22,7 @@ class Settings(BaseSettings):
     COOKIE_SAMESITE: Literal["lax", "strict", "none"] = "lax"
     COOKIE_DOMAIN: str | None = None
     SESSION_COOKIE_NAME: str = "sid"
+    CART_COOKIE_NAME: str = "cart_sid"
     CSRF_COOKIE_NAME: str = "csrf_token"
     SESSION_TTL_DAYS: int = 14
     SESSION_ABS_TTL_DAYS: int = 60
@@ -35,6 +36,14 @@ class Settings(BaseSettings):
     SELLER_STATE_CODE: str = "27"
     SELLER_GSTIN: str = "27AABCS0000A1Z5"
     SELLER_FSSAI: str = "10026022000001"
+
+    # Commerce, Shipping & Razorpay (Test Mode Defaults)
+    SHIPPING_FLAT_FEE_PAISE: int = 4900
+    SHIPPING_FREE_OVER_PAISE: int = 49900
+    RESERVATION_TTL_MINUTES: int = 15
+    RAZORPAY_KEY_ID: str = "rzp_test_placeholder"
+    RAZORPAY_KEY_SECRET: str = "rzp_test_secret_placeholder"
+    RAZORPAY_WEBHOOK_SECRET: str = "rzp_webhook_secret_placeholder"
 
     @field_validator("DATABASE_URL", mode="before")
     @classmethod

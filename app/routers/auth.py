@@ -20,7 +20,7 @@ from app.schemas.phase3 import (
     ResetPasswordRequest,
     UserOut,
 )
-from app.services import auth_service
+from app.services import auth_service, cart_service
 
 logger = logging.getLogger("solara.auth")
 router = APIRouter(prefix="/auth", tags=["Auth"])
@@ -69,6 +69,9 @@ def register(
     set_session_cookie(
         response, raw_token=raw_sid, settings=settings, max_age_seconds=max_age
     )
+    cart_service.merge_guest_cart_to_user(
+        db, user=user, raw_cart_token=request.cookies.get(settings.CART_COOKIE_NAME)
+    )
     return auth_service.serialize_user(user)
 
 
@@ -99,6 +102,9 @@ def login(
     )
     set_session_cookie(
         response, raw_token=raw_sid, settings=settings, max_age_seconds=max_age
+    )
+    cart_service.merge_guest_cart_to_user(
+        db, user=user, raw_cart_token=request.cookies.get(settings.CART_COOKIE_NAME)
     )
     return auth_service.serialize_user(user)
 
@@ -167,6 +173,9 @@ def verify_otp(
     )
     set_session_cookie(
         response, raw_token=raw_sid, settings=settings, max_age_seconds=max_age
+    )
+    cart_service.merge_guest_cart_to_user(
+        db, user=user, raw_cart_token=request.cookies.get(settings.CART_COOKIE_NAME)
     )
     return auth_service.serialize_user(user)
 

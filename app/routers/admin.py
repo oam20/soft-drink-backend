@@ -1,6 +1,7 @@
 from uuid import UUID
 from fastapi import APIRouter, Depends, Query, Request, status
 from sqlalchemy.orm import Session
+from app.core.config import Settings, get_settings
 from app.core.database import get_db
 from app.core.dependencies import require_admin, verify_csrf
 from app.models import User
@@ -16,7 +17,16 @@ from app.schemas.phase3 import (
     VariantInput,
     VariantOut,
 )
-from app.services import catalog_service
+from app.schemas.phase4 import (
+    AdminOrderStatusUpdate,
+    AdminRefundRequest,
+    OrderListOut,
+    OrderOut,
+    RefundOut,
+    ShipmentInput,
+    ShipmentOut,
+)
+from app.services import catalog_service, order_service
 
 router = APIRouter(prefix="/admin", tags=["Admin"])
 
@@ -163,3 +173,89 @@ def admin_audit_log(
     _admin: User = Depends(require_admin),
 ):
     return catalog_service.list_audit_logs(db, limit=limit)
+
+
+@router.get("/orders", response_model=OrderListOut)
+def admin_list_orders(
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=1, le=100),
+    status_filter: str | None = Query(default=None, alias="status"),
+    q: str | None = Query(default=None),
+    db: Session = Depends(get_db),
+    _admin: User = Depends(require_admin),
+):
+    items, total = order_service.admin_list_orders(
+        db, page=page, page_size=page_size, status=status_filter, q=q
+    )
+    return {"data": items, "meta": PageMeta(page=page, page_size=page_size, total=total)}
+
+
+@router.get("/orders/{order_no}", response_model=OrderOut)
+def admin_get_order(
+    order_no: str,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+    settings: Settings = Depends(get_settings),
+):
+    return order_service.get_user_order(
+        db, user=admin, order_no=order_no, settings=settings
+    )
+
+
+@router.post(
+    "/orders/{order_no}/status",
+    response_model=OrderOut,
+    dependencies=[Depends(verify_csrf)],
+)
+def admin_update_order_status(
+    order_no: str,
+    payload: AdminOrderStatusUpdate,
+    request: Request,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+    settings: Settings = Depends(get_settings),
+):
+    return order_service.admin_transition_status(
+        db,
+        order_no=order_no,
+        payload=payload,
+        admin=admin,
+        ip=_client_ip(request),
+        settings=settings,
+    )
+
+
+@router.post(
+    "/orders/{order_no}/shipments",
+    status_code=status.HTTP_201_CREATED,
+    response_model=ShipmentOut,
+    dependencies=[Depends(verify_csrf)],
+)
+def admin_add_shipment(
+    order_no: str,
+    payload: ShipmentInput,
+    request: Request,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    return order_service.admin_create_shipment(
+        db, order_no=order_no, payload=payload, admin=admin, ip=_client_ip(request)
+    )
+
+
+@router.post(
+    "/orders/{order_no}/refund",
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=RefundOut,
+    dependencies=[Depends(verify_csrf)],
+)
+def admin_issue_refund(
+    order_no: str,
+    payload: AdminRefundRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    return order_service.admin_issue_refund(
+        db, order_no=order_no, payload=payload, admin=admin, ip=_client_ip(request)
+    )
