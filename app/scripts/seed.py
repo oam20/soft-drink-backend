@@ -8,7 +8,6 @@ from app.core.security import hash_password, utc_now
 from app.models import (
     Media,
     Pincode,
-    PriceTier,
     Product,
     ProductVariant,
     Setting,
@@ -35,7 +34,7 @@ def seed_database(db: Session) -> None:
         if not db.get(Setting, key):
             db.add(Setting(key=key, value=val, description=desc))
 
-    # 2. Seed users (admin, verified retailer, consumer)
+    # 2. Seed users (admin, consumer — consumer-only per ADR-0015)
     seed_users = [
         {
             "email": "admin@solara.example",
@@ -43,7 +42,6 @@ def seed_database(db: Session) -> None:
             "full_name": "SOLARA Operations Admin",
             "phone": "9820011223",
             "role": "admin",
-            "b2b_status": "none",
         },
         {
             "email": "consumer@solara.example",
@@ -51,17 +49,6 @@ def seed_database(db: Session) -> None:
             "full_name": "Aarav Mehta",
             "phone": "9820044556",
             "role": "consumer",
-            "b2b_status": "none",
-        },
-        {
-            "email": "retailer@solara.example",
-            "password": "RetailerSolara#2026!",
-            "full_name": "Kiran Kirana & Cafe Supply",
-            "phone": "9820077889",
-            "role": "retailer",
-            "business_name": "Kiran Beverage Distributors Pvt Ltd",
-            "gstin": "27AABCK1234A1Z5",
-            "b2b_status": "approved",
         },
     ]
     for u in seed_users:
@@ -75,9 +62,6 @@ def seed_database(db: Session) -> None:
                     password_hash=hash_password(u["password"]),
                     full_name=u["full_name"],
                     role=u["role"],
-                    business_name=u.get("business_name"),
-                    gstin=u.get("gstin"),
-                    b2b_status=u["b2b_status"],
                     is_active=True,
                 )
             )
@@ -119,10 +103,6 @@ def seed_database(db: Session) -> None:
                     "low_stock_threshold": 10,
                     "weight_g": 275,
                     "sort_order": 1,
-                    "tiers": [
-                        ("retailer", 12, 4600),
-                        ("distributor", 48, 4100),
-                    ],
                 },
                 {
                     "sku": "SOL-CIT-250-06",
@@ -135,10 +115,6 @@ def seed_database(db: Session) -> None:
                     "low_stock_threshold": 10,
                     "weight_g": 1680,
                     "sort_order": 2,
-                    "tiers": [
-                        ("retailer", 4, 26500),
-                        ("distributor", 12, 24000),
-                    ],
                 },
                 {
                     "sku": "SOL-CIT-600-01",
@@ -151,9 +127,6 @@ def seed_database(db: Session) -> None:
                     "low_stock_threshold": 10,
                     "weight_g": 920,
                     "sort_order": 3,
-                    "tiers": [
-                        ("retailer", 6, 9200),
-                    ],
                 },
             ],
         },
@@ -191,10 +164,6 @@ def seed_database(db: Session) -> None:
                     "low_stock_threshold": 10,
                     "weight_g": 275,
                     "sort_order": 1,
-                    "tiers": [
-                        ("retailer", 12, 4600),
-                        ("distributor", 48, 4100),
-                    ],
                 },
                 {
                     "sku": "SOL-COL-250-06",
@@ -207,14 +176,10 @@ def seed_database(db: Session) -> None:
                     "low_stock_threshold": 10,
                     "weight_g": 1680,
                     "sort_order": 2,
-                    "tiers": [
-                        ("retailer", 4, 26500),
-                        ("distributor", 12, 24000),
-                    ],
                 },
                 {
                     "sku": "SOL-COL-250-24",
-                    "label": "24 × 250 ml Trade Case",
+                    "label": "24 × 250 ml Party Case",
                     "size_ml": 250,
                     "pack_qty": 24,
                     "mrp_paise": 144000,
@@ -223,10 +188,6 @@ def seed_database(db: Session) -> None:
                     "low_stock_threshold": 10,
                     "weight_g": 6650,
                     "sort_order": 3,
-                    "tiers": [
-                        ("retailer", 2, 106000),
-                        ("distributor", 10, 96000),
-                    ],
                 },
             ],
         },
@@ -295,17 +256,6 @@ def seed_database(db: Session) -> None:
                         note="Seed initial stock",
                     )
                 )
-
-                for role, min_qty, tier_price in v_data["tiers"]:
-                    db.add(
-                        PriceTier(
-                            variant_id=variant.id,
-                            role=role,
-                            min_qty=min_qty,
-                            price_paise=tier_price,
-                            includes_tax=True,
-                        )
-                    )
 
     # 4. Launch Indian Metro Pincodes
     pin_rows = [

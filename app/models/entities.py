@@ -26,8 +26,7 @@ from app.core.database import Base
 
 JSON_VARIANT = JSON().with_variant(JSONB(), "postgresql")
 
-USER_ROLES = ("consumer", "retailer", "distributor", "admin")
-B2B_STATUSES = ("none", "pending", "approved", "rejected")
+USER_ROLES = ("consumer", "admin")
 AUTH_TOKEN_PURPOSES = ("email_otp", "password_reset", "email_verify")
 PRODUCT_STATUSES = ("draft", "active", "archived")
 MEDIA_KINDS = ("image", "video")
@@ -61,13 +60,6 @@ class User(Base):
         default="consumer",
     )
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
-    business_name: Mapped[str | None] = mapped_column(Text)
-    gstin: Mapped[str | None] = mapped_column(String(15))
-    b2b_status: Mapped[str] = mapped_column(
-        SqlEnum(*B2B_STATUSES, name="b2b_status", create_type=False),
-        nullable=False,
-        default="none",
-    )
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
@@ -245,33 +237,6 @@ class ProductVariant(Base):
     )
 
     product: Mapped[Product] = relationship(back_populates="variants")
-    tiers: Mapped[list["PriceTier"]] = relationship(
-        back_populates="variant",
-        order_by="PriceTier.min_qty",
-        cascade="all, delete-orphan",
-    )
-
-
-class PriceTier(Base):
-    __tablename__ = "price_tiers"
-    __table_args__ = (UniqueConstraint("variant_id", "role", "min_qty", name="uq_tier"),)
-
-    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
-    variant_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid, ForeignKey("product_variants.id", ondelete="CASCADE"), nullable=False
-    )
-    role: Mapped[str] = mapped_column(
-        SqlEnum(*USER_ROLES, name="user_role", create_type=False),
-        nullable=False,
-    )
-    min_qty: Mapped[int] = mapped_column(Integer, nullable=False)
-    price_paise: Mapped[int] = mapped_column(Integer, nullable=False)
-    includes_tax: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, server_default=func.now()
-    )
-
-    variant: Mapped[ProductVariant] = relationship(back_populates="tiers")
 
 
 class Media(Base):

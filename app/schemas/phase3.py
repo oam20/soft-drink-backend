@@ -56,10 +56,7 @@ class UserOut(BaseModel):
     email: EmailStr
     full_name: str
     phone: str | None = None
-    role: Literal["consumer", "retailer", "distributor", "admin"]
-    b2b_status: Literal["none", "pending", "approved", "rejected"]
-    business_name: str | None = None
-    gstin: str | None = None
+    role: Literal["consumer", "admin"]
     email_verified: bool = False
 
 
@@ -90,12 +87,6 @@ class AddressOut(AddressInput):
 # ---------- Catalog ----------
 
 
-class PriceTierOut(BaseModel):
-    min_qty: int = Field(ge=1)
-    price_paise: int = Field(ge=1)
-    includes_tax: bool = True
-
-
 class MediaOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -119,7 +110,6 @@ class VariantOut(BaseModel):
     stock_on_hand: int | None = None
     weight_g: int | None = None
     is_active: bool = True
-    tiers: list[PriceTierOut] = Field(default_factory=list)
 
 
 class ProductOut(BaseModel):
@@ -155,13 +145,6 @@ class PincodeInfoOut(BaseModel):
 
 
 # ---------- Admin ----------
-
-
-class PriceTierInput(BaseModel):
-    role: Literal["retailer", "distributor"]
-    min_qty: int = Field(ge=1)
-    price_paise: int = Field(gt=0)
-    includes_tax: bool = True
 
 
 class MediaInput(BaseModel):
@@ -201,7 +184,6 @@ class VariantInput(BaseModel):
     barcode: str | None = Field(default=None, max_length=64)
     is_active: bool = True
     sort_order: int = 0
-    tiers: list[PriceTierInput] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def validate_price_not_above_mrp(self):

@@ -7,7 +7,6 @@ from app.models import (
     AuditLog,
     Media,
     Pincode,
-    PriceTier,
     Product,
     ProductVariant,
     StockMovement,
@@ -29,21 +28,10 @@ def _active_reserved_qty(db: Session, variant_id: UUID) -> int:
     return int(reserved or 0)
 
 
-def _is_approved_b2b(user: User | None) -> bool:
-    return Boolean_is_b2b(user)
-
-
-def Boolean_is_b2b(user: User | None) -> bool:
-    if not user:
-        return False
-    return user.role in ("retailer", "distributor") and user.b2b_status == "approved"
-
-
 def serialize_variant(
     db: Session,
     variant: ProductVariant,
     *,
-    caller: User | None,
     include_admin_stock: bool = False,
 ) -> dict:
     reserved = _active_reserved_qty(db, variant.id)
@@ -56,35 +44,6 @@ def serialize_variant(
     else:
         stock_state = "in_stock"
 
-    # Only reveal wholesale tiers matching the approved B2B caller's role (or admin)
-    visible_tiers: list[dict] = []
-    if caller and caller.role == "admin":
-        visible_tiers = [
-            {
-                "min_qty": t.min_qty,
-                "price_paise": t.price_paise,
-                "includes_tax": t.includes_tax,
-            }
-            for t in variant.tiers
-        ]
-    elif Boolean_is_b2b(caller):
-        assert caller is not None
-        visible_tiers = [
-            {
-                "min_qty": t.min_qty,
-                "price_paise": t.price_paise,
-                "includes_tax": t.includes_tax,
-            }
-            for t in variant.tiers
-            if t.role == caller.role
-        ]
-
-    # Effective base price for caller (min_qty <= 1 tier if any, else consumer price)
-    effective_price = variant.price_paise
-    for t in visible_tiers:
-        if t["min_qty"] == 1:
-            effective_price = t["price_paise"]
-
     return {
         "id": variant.id,
         "sku": variant.sku,
@@ -92,13 +51,12 @@ def serialize_variant(
         "size_ml": variant.size_ml,
         "pack_qty": variant.pack_qty,
         "mrp_paise": variant.mrp_paise,
-        "price_paise": effective_price,
+        "price_paise": variant.price_paise,
         "stock_state": stock_state,
         "available_qty": available if (stock_state == "low_stock" or include_admin_stock) else None,
         "stock_on_hand": variant.stock_on_hand if include_admin_stock else None,
         "weight_g": variant.weight_g,
         "is_active": variant.is_active,
-        "tiers": visible_tiers,
     }
 
 
@@ -106,13 +64,12 @@ def serialize_product(
     db: Session,
     product: Product,
     *,
-    caller: User | None,
     include_inactive_variants: bool = False,
     include_admin_stock: bool = False,
 ) -> dict:
     variants = [
         serialize_variant(
-            db, v, caller=caller, include_admin_stock=include_admin_stock
+            db, v, include_admin_stock=include_admin_stock
         )
         for v in product.variants
         if include_inactive_variants or v.is_active
@@ -160,7 +117,7 @@ def list_products(
     stmt = (
         select(Product)
         .options(
-            selectinload(Product.variants).selectinload(ProductVariant.tiers),
+            selectinload(Product.variants),
             selectinload(Product.media),
         )
         .order_by(Product.sort_order.asc(), Product.created_at.desc())
@@ -183,7 +140,6 @@ def list_products(
         serialize_product(
             db,
             p,
-            caller=caller,
             include_inactive_variants=not active_only,
             include_admin_stock=include_admin_stock,
         )
@@ -198,7 +154,7 @@ def get_product_by_slug(
     product = db.scalar(
         select(Product)
         .options(
-            selectinload(Product.variants).selectinload(ProductVariant.tiers),
+            selectinload(Product.variants),
             selectinload(Product.media),
         )
         .where(Product.slug == slug, Product.status == "active")
@@ -210,7 +166,7 @@ def get_product_by_slug(
             title="Product not found",
             detail=f"No active product found with slug '{slug}'.",
         )
-    return serialize_product(db, product, caller=caller)
+    return serialize_product(db, product)
 
 
 def check_pincode(db: Session, *, pincode: str) -> dict:
@@ -301,12 +257,11 @@ def create_product(
         db.scalar(
             select(Product)
             .options(
-                selectinload(Product.variants).selectinload(ProductVariant.tiers),
+                selectinload(Product.variants),
                 selectinload(Product.media),
             )
             .where(Product.id == product.id)
         ),
-        caller=actor,
         include_inactive_variants=True,
         include_admin_stock=True,
     )
@@ -318,7 +273,7 @@ def update_product(
     product = db.scalar(
         select(Product)
         .options(
-            selectinload(Product.variants).selectinload(ProductVariant.tiers),
+            selectinload(Product.variants),
             selectinload(Product.media),
         )
         .where(Product.id == product_id)
@@ -363,7 +318,6 @@ def update_product(
     return serialize_product(
         db,
         product,
-        caller=actor,
         include_inactive_variants=True,
         include_admin_stock=True,
     )
@@ -407,7 +361,7 @@ def create_variant(
 
     variant = ProductVariant(
         product_id=product.id,
-        **payload.model_dump(exclude={"tiers"}),
+        **payload.model_dump(),
     )
     db.add(variant)
     db.flush()
@@ -424,17 +378,6 @@ def create_variant(
             )
         )
 
-    for tier in payload.tiers:
-        db.add(
-            PriceTier(
-                variant_id=variant.id,
-                role=tier.role,
-                min_qty=tier.min_qty,
-                price_paise=tier.price_paise,
-                includes_tax=tier.includes_tax,
-            )
-        )
-
     _record_audit(
         db,
         actor_id=actor.id,
@@ -447,16 +390,14 @@ def create_variant(
     )
     db.commit()
     db.refresh(variant)
-    return serialize_variant(db, variant, caller=actor, include_admin_stock=True)
+    return serialize_variant(db, variant, include_admin_stock=True)
 
 
 def update_variant(
     db: Session, variant_id: UUID, payload: VariantInput, *, actor: User, ip: str | None
 ) -> dict:
     variant = db.scalar(
-        select(ProductVariant)
-        .options(selectinload(ProductVariant.tiers))
-        .where(ProductVariant.id == variant_id)
+        select(ProductVariant).where(ProductVariant.id == variant_id)
     )
     if not variant:
         raise ProblemException(status_code=404, code="not_found", title="Variant not found")
@@ -467,21 +408,8 @@ def update_variant(
         "price_paise": variant.price_paise,
         "is_active": variant.is_active,
     }
-    for k, v in payload.model_dump(exclude={"tiers", "stock_on_hand"}).items():
+    for k, v in payload.model_dump(exclude={"stock_on_hand"}).items():
         setattr(variant, k, v)
-
-    variant.tiers.clear()
-    db.flush()
-    for tier in payload.tiers:
-        db.add(
-            PriceTier(
-                variant_id=variant.id,
-                role=tier.role,
-                min_qty=tier.min_qty,
-                price_paise=tier.price_paise,
-                includes_tax=tier.includes_tax,
-            )
-        )
 
     _record_audit(
         db,
@@ -500,7 +428,7 @@ def update_variant(
     )
     db.commit()
     db.refresh(variant)
-    return serialize_variant(db, variant, caller=actor, include_admin_stock=True)
+    return serialize_variant(db, variant, include_admin_stock=True)
 
 
 def adjust_stock(

@@ -79,29 +79,19 @@ def test_csrf_required_on_register_and_login_flow(client):
     assert client.get("/api/v1/me").status_code == 401
 
 
-def test_catalog_visibility_and_b2b_tiers(client):
-    # Anonymous caller does not see wholesale tiers
-    anon_res = client.get("/api/v1/products")
-    assert anon_res.status_code == 200
-    products = anon_res.json()["data"]
+def test_catalog_visibility_consumer_only(client):
+    res = client.get("/api/v1/products")
+    assert res.status_code == 200
+    products = res.json()["data"]
     assert len(products) == 2
     for p in products:
         for v in p["variants"]:
-            assert v["tiers"] == []
+            assert "tiers" not in v
+            assert v["price_paise"] <= v["mrp_paise"]
 
-    # Approved B2B retailer sees retailer wholesale tiers
-    csrf = _get_csrf(client)
-    login = client.post(
-        "/api/v1/auth/login",
-        headers={"X-CSRF-Token": csrf},
-        json={"email": "retailer@solara.example", "password": "RetailerSolara#2026!"},
-    )
-    assert login.status_code == 200
-
-    b2b_res = client.get("/api/v1/products/citrus-spark")
-    assert b2b_res.status_code == 200
-    variants = b2b_res.json()["variants"]
-    assert any(len(v["tiers"]) > 0 for v in variants)
+    detail = client.get("/api/v1/products/citrus-spark")
+    assert detail.status_code == 200
+    assert len(detail.json()["variants"]) == 3
 
 
 def test_pincode_lookup(client):

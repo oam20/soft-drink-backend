@@ -32,9 +32,6 @@ def serialize_user(user: User) -> dict:
         "full_name": user.full_name,
         "phone": user.phone,
         "role": user.role,
-        "b2b_status": user.b2b_status,
-        "business_name": user.business_name,
-        "gstin": user.gstin,
         "email_verified": user.email_verified_at is not None,
     }
 
@@ -83,7 +80,6 @@ def register_user(db: Session, payload: RegisterRequest) -> User:
         full_name=payload.full_name.strip(),
         phone=payload.phone,
         role="consumer",
-        b2b_status="none",
         is_active=True,
     )
     db.add(user)
