@@ -47,6 +47,7 @@ def _parse_database(url: str) -> dict:
         "HOST": parsed.hostname or "localhost",
         "PORT": str(parsed.port or 5432),
         "CONN_MAX_AGE": 60,
+        "DISABLE_SERVER_SIDE_CURSORS": True,
         "OPTIONS": options,
     }
 

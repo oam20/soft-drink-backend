@@ -3,12 +3,17 @@ from math import asin, cos, radians, sin, sqrt
 from django.db.models import Q
 
 from apps.catalog.models import ContactMessage, Pincode, Product, ProductVariant, Store
-from apps.inventory.selectors import get_available_qty
+from apps.inventory.selectors import get_available_qty, get_reserved_qty_map
 from shared.exceptions import DomainError
 
 
-def serialize_variant(variant: ProductVariant, *, include_admin_stock: bool = False) -> dict:
-    available = get_available_qty(variant)
+def serialize_variant(
+    variant: ProductVariant,
+    *,
+    include_admin_stock: bool = False,
+    reserved_qty: int | None = None,
+) -> dict:
+    available = get_available_qty(variant, reserved_qty=reserved_qty)
     if available <= 0:
         stock_state = "out_of_stock"
     elif available <= variant.low_stock_threshold:
@@ -44,11 +49,23 @@ def serialize_product(
     *,
     include_inactive_variants: bool = False,
     include_admin_stock: bool = False,
+    reserved_map: dict | None = None,
 ) -> dict:
+    variant_objs = [
+        v for v in product.variants.all() if include_inactive_variants or v.is_active
+    ]
+    res_map = (
+        reserved_map
+        if reserved_map is not None
+        else get_reserved_qty_map([v.id for v in variant_objs])
+    )
     variants = [
-        serialize_variant(v, include_admin_stock=include_admin_stock)
-        for v in product.variants.all()
-        if include_inactive_variants or v.is_active
+        serialize_variant(
+            v,
+            include_admin_stock=include_admin_stock,
+            reserved_qty=res_map.get(v.id, 0),
+        )
+        for v in variant_objs
     ]
     media_items = list(product.media.all())
     return {
@@ -105,11 +122,14 @@ def list_products(
     total = qs.count()
     offset = (page - 1) * page_size
     rows = list(qs[offset : offset + page_size])
+    all_variant_ids = [v.id for p in rows for v in p.variants.all()]
+    reserved_map = get_reserved_qty_map(all_variant_ids)
     items = [
         serialize_product(
             p,
             include_inactive_variants=not active_only,
             include_admin_stock=include_admin_stock,
+            reserved_map=reserved_map,
         )
         for p in rows
     ]

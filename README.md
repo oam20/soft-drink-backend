@@ -34,8 +34,8 @@ python manage.py migrate
 python manage.py seed_solara
 
 # Start ASGI server (HTTP + WebSocket on port 8001)
-daphne -b 0.0.0.0 -p 8001 config.asgi:application
-# (or: python manage.py runserver 8001)
+.venv/bin/uvicorn config.asgi:application --host 0.0.0.0 --port 8001 --reload
+# (or Daphne: .venv/bin/daphne -b 0.0.0.0 -p 8001 --application-close-timeout 30 config.asgi:application)
 ```
 
 - OpenAPI schema: `http://localhost:8001/api/v1/schema/`

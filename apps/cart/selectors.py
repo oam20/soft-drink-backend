@@ -1,6 +1,6 @@
 from apps.cart.models import Cart
 from apps.catalog.models import Product
-from apps.inventory.selectors import get_available_qty
+from apps.inventory.selectors import get_available_qty, get_reserved_qty_map
 from apps.pricing.services import compute_line_tax_inclusive, compute_shipping_paise
 
 
@@ -46,11 +46,12 @@ def serialize_cart(*, cart: Cart | None) -> dict:
     warnings = []
     subtotal = 0
     tax_included = 0
+    reserved_map = get_reserved_qty_map([item.variant_id for item in cart_items])
 
     for item in cart_items:
         v = item.variant
         p = v.product
-        avail = get_available_qty(v)
+        avail = get_available_qty(v, reserved_qty=reserved_map.get(v.id, 0))
         if not v.is_active or p.status != Product.STATUS_ACTIVE or avail == 0:
             warnings.append(f"{p.name} ({v.label}) is currently unavailable.")
             continue

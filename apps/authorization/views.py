@@ -5,7 +5,7 @@ from apps.authorization.policies import get_capabilities, require_permission
 from apps.authorization.selectors import list_audit_logs
 from apps.catalog.models import Pincode, Product, ProductVariant
 from apps.customauth.models import User
-from apps.inventory.selectors import get_available_qty
+from apps.inventory.selectors import get_available_qty, get_reserved_qty_map
 
 
 class CapabilitiesView(APIView):
@@ -18,10 +18,11 @@ class AdminDashboardSummaryView(APIView):
         require_permission(request.user, "orders:read")
         active_products = Product.objects.filter(status=Product.STATUS_ACTIVE).count()
         variants = list(ProductVariant.objects.all())
+        reserved_map = get_reserved_qty_map([v.id for v in variants])
         low_stock = 0
         out_of_stock = 0
         for v in variants:
-            avail = get_available_qty(v)
+            avail = get_available_qty(v, reserved_qty=reserved_map.get(v.id, 0))
             if avail <= 0:
                 out_of_stock += 1
             elif avail <= v.low_stock_threshold:

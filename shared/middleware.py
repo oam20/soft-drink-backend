@@ -1,15 +1,28 @@
 import uuid
 
+from asgiref.sync import iscoroutinefunction
+from django.utils.decorators import sync_and_async_middleware
 
-class RequestIdMiddleware:
-    """Attach X-Request-ID header across every HTTP request and response."""
 
-    def __init__(self, get_response):
-        self.get_response = get_response
+@sync_and_async_middleware
+def RequestIdMiddleware(get_response):
+    """Attach X-Request-ID header cleanly in both ASGI async and WSGI sync pipelines."""
+    if iscoroutinefunction(get_response):
 
-    def __call__(self, request):
+        async def middleware(request):
+            req_id = request.headers.get("X-Request-ID") or str(uuid.uuid4())
+            request.request_id = req_id
+            response = await get_response(request)
+            response["X-Request-ID"] = req_id
+            return response
+
+        return middleware
+
+    def middleware(request):
         req_id = request.headers.get("X-Request-ID") or str(uuid.uuid4())
         request.request_id = req_id
-        response = self.get_response(request)
+        response = get_response(request)
         response["X-Request-ID"] = req_id
         return response
+
+    return middleware
