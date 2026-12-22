@@ -1,35 +1,54 @@
-# SOLARA Soft-Drink Platform API (FastAPI + Supabase PostgreSQL)
+# SOLARA Soft-Drink Platform API (Django + DRF Modular Monolith)
 
-Decoupled REST/JSON API backend for the SOLARA soft-drink showcase & India e-commerce platform (`oam20/soft-drink`).
+Decoupled REST + ASGI WebSocket API backend for the SOLARA soft-drink storefront & operations platform (`oam20/soft-drink`).
 
-## Architecture Highlights
-- **Framework:** FastAPI + SQLAlchemy 2 + Pydantic v2 + Alembic
-- **Database:** Supabase PostgreSQL (`psycopg` driver with PgBouncer/transaction pooler compatibility)
-- **Auth & Security:** Opaque `HttpOnly; SameSite=Lax` session cookie (`sid`), SHA-256 hashed session lookup, `argon2id` passwords, double-submit `X-CSRF-Token`, auth rate limiting, and RFC 7807 `application/problem+json` errors
-- **Money & GST:** Integer **paise** and **basis points** (GST rate data per product)
+## Architecture
+- **Modular Monolith:** `config/` + `shared/` + isolated domain apps under `apps/`:
+  - `customauth` (Argon2id auth, opaque `HttpOnly` cookie sessions, double-submit CSRF, OTP, password reset)
+  - `authorization` (centralized RBAC + fail-closed policy evaluation, audit log, backend-driven capabilities `/api/v1/authz/capabilities`)
+  - `customers` (consumer profile & Indian address book)
+  - `catalog` (products, variants, Supabase Storage `products` bucket media uploads, pincodes, stores, contact enquiries)
+  - `pricing` (tax-inclusive Indian GST CGST/SGST vs IGST math + shipping thresholds in integer paise)
+  - `inventory` (stock ledger, 15-min checkout reservations, Celery scheduled reservation expiry)
+  - `cart` (guest & user bag + login merge)
+  - `checkout` (quote preview `/api/v1/checkout/quote` + idempotent order creation)
+  - `payments` (Razorpay signature & webhook verification, test simulator, admin refunds)
+  - `orders` (order lifecycle state machine, customer cancel, guest tracking, GST invoice data, WebSocket order updates)
+  - `fulfillment` (shipments, AWB dispatch)
+  - `notifications` (async Celery email & alert dispatch)
+- **ASGI + WebSockets:** Django Channels (`config/asgi.py`) with `InMemoryChannelLayer` locally and `RedisChannelLayer` when `REDIS_URL` is configured.
+- **Background Workers:** Celery + Celery Beat (`config/celery.py`) with `CELERY_TASK_ALWAYS_EAGER=True` locally when `REDIS_URL` is unset.
 
-## Local Setup
+## Local Setup (Free Development Mode — No Redis/Docker Required)
 
 ```bash
 cp .env.example .env
-# Set DATABASE_URL to your Supabase PostgreSQL URI (or local Postgres)
+# Optionally set DATABASE_URL to Supabase Postgres (or leave blank for local SQLite)
 
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 
-# Apply migrations & seed catalog, pincodes, and starter users
-alembic upgrade head
-python -m app.scripts.seed
+# Apply migrations & seed launch catalog, starter accounts, and pincodes
+python manage.py migrate
+python manage.py seed_solara
 
-# Start development server
-uvicorn app.main:app --reload --port 8000
+# Start ASGI server (HTTP + WebSocket)
+daphne -b 0.0.0.0 -p 8000 config.asgi:application
+# (or: python manage.py runserver 8000)
 ```
 
-> **Supabase SQL Editor alternative:** You can also execute `supabase/migrations/20261214000001_phase3_core.sql` directly inside the Supabase SQL Editor, then run `python -m app.scripts.seed`.
+- OpenAPI schema: `http://localhost:8000/api/v1/schema/`
+- Swagger UI: `http://localhost:8000/api/v1/docs/`
+
+## Full Docker Stack (Django/Daphne + Celery Worker + Celery Beat + Redis)
+
+```bash
+docker compose up --build
+```
 
 ## Tests
 
 ```bash
-.venv/bin/python -m pytest -v
+DATABASE_URL="" .venv/bin/pytest -v
 ```
