@@ -33,13 +33,13 @@ pip install -r requirements.txt
 python manage.py migrate
 python manage.py seed_solara
 
-# Start ASGI server (HTTP + WebSocket)
-daphne -b 0.0.0.0 -p 8000 config.asgi:application
-# (or: python manage.py runserver 8000)
+# Start ASGI server (HTTP + WebSocket on port 8001)
+daphne -b 0.0.0.0 -p 8001 config.asgi:application
+# (or: python manage.py runserver 8001)
 ```
 
-- OpenAPI schema: `http://localhost:8000/api/v1/schema/`
-- Swagger UI: `http://localhost:8000/api/v1/docs/`
+- OpenAPI schema: `http://localhost:8001/api/v1/schema/`
+- Swagger UI: `http://localhost:8001/api/v1/docs/`
 
 ## Full Docker Stack (Django/Daphne + Celery Worker + Celery Beat + Redis)
 
