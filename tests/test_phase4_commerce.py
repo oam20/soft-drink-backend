@@ -1,8 +1,13 @@
 import json
 import uuid
+from datetime import timedelta
+from sqlalchemy import select
 from app.core.config import get_settings
 from app.services.payment_service import compute_webhook_signature
 from app.services.pricing_service import compute_line_tax_inclusive, compute_shipping_paise
+from app.services.maintenance_service import expire_stock_reservations
+from app.models import StockReservation
+from app.core.security import utc_now
 
 
 def _csrf(client) -> str:
@@ -200,3 +205,62 @@ def test_guest_cart_merge_checkout_webhook_and_tracking(client):
         json={"order_no": order_no, "contact": "wrong@example.com"},
     )
     assert wrong_track.status_code == 404
+
+
+def test_checkout_quote_is_authoritative_and_validates_delivery(client):
+    csrf = _csrf(client)
+    added = client.post(
+        "/api/v1/cart/items",
+        headers={"X-CSRF-Token": csrf},
+        json={"sku": "SOL-CIT-250-01", "qty": 1},
+    )
+    assert added.status_code == 200
+
+    payload = {
+        "contact": {"email": "guest@example.com", "phone": "9820011223"},
+        "shipping_address": {
+            "full_name": "Guest Buyer",
+            "phone": "9820011223",
+            "line1": "1 Test Street",
+            "city": "Mumbai",
+            "state": "Maharashtra",
+            "state_code": "27",
+            "pincode": "400051",
+        },
+    }
+    quote = client.post("/api/v1/checkout/quote", headers={"X-CSRF-Token": csrf}, json=payload)
+    assert quote.status_code == 200
+    assert quote.json()["subtotal_paise"] == 5500
+    assert quote.json()["shipping_paise"] == 4900
+    assert quote.json()["total_paise"] == 10400
+    assert quote.json()["tax_included_paise"] > 0
+    assert quote.json()["quote_expires_at"]
+
+    payload["shipping_address"]["pincode"] = "999999"
+    unavailable = client.post(
+        "/api/v1/checkout/quote", headers={"X-CSRF-Token": csrf}, json=payload
+    )
+    assert unavailable.status_code == 409
+    assert unavailable.json()["code"] == "pincode_not_serviceable"
+
+
+def test_expire_stock_reservations(test_db_engine):
+    _engine, TestingSessionLocal = test_db_engine
+    with TestingSessionLocal() as db:
+        variant_id = db.scalar(select(StockReservation.variant_id))
+        if variant_id is None:
+            from app.models import ProductVariant
+
+            variant_id = db.scalar(select(ProductVariant.id))
+        reservation = StockReservation(
+            order_id=uuid.uuid4(),
+            variant_id=variant_id,
+            qty=1,
+            status="active",
+            expires_at=utc_now() - timedelta(minutes=1),
+        )
+        db.add(reservation)
+        db.commit()
+        assert expire_stock_reservations(db) == 1
+        db.refresh(reservation)
+        assert reservation.status == "expired"

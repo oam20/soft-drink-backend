@@ -65,6 +65,8 @@ SHIPMENT_STATUSES = (
 WEBHOOK_STATUSES = ("received", "processed", "ignored", "failed")
 EMAIL_STATUSES = ("queued", "sent", "failed")
 ACTOR_TYPES = ("system", "customer", "admin", "webhook")
+STORE_TYPES = ("shop", "restaurant", "cafe", "flagship")
+CONTACT_STATUSES = ("new", "in_progress", "closed")
 
 
 class Setting(Base):
@@ -366,6 +368,64 @@ class Pincode(Base):
     delivery_days_min: Mapped[int | None] = mapped_column(SmallInteger)
     delivery_days_max: Mapped[int | None] = mapped_column(SmallInteger)
     shipping_zone: Mapped[str | None] = mapped_column(String(60))
+
+
+class Store(Base):
+    __tablename__ = "stores"
+    __table_args__ = (
+        CheckConstraint("latitude >= -90 AND latitude <= 90", name="ck_store_latitude"),
+        CheckConstraint("longitude >= -180 AND longitude <= 180", name="ck_store_longitude"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    name: Mapped[str] = mapped_column(String(160), nullable=False)
+    store_type: Mapped[str] = mapped_column(String(30), nullable=False, default="shop")
+    address: Mapped[str] = mapped_column(Text, nullable=False)
+    city: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
+    state: Mapped[str] = mapped_column(String(100), nullable=False)
+    pincode: Mapped[str] = mapped_column(String(6), nullable=False, index=True)
+    latitude: Mapped[Decimal] = mapped_column(Numeric(9, 6), nullable=False)
+    longitude: Mapped[Decimal] = mapped_column(Numeric(9, 6), nullable=False)
+    phone: Mapped[str | None] = mapped_column(String(20))
+    hours: Mapped[str | None] = mapped_column(String(240))
+    directions_url: Mapped[str | None] = mapped_column(Text)
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, index=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()
+    )
+
+
+class TopicRoute(Base):
+    __tablename__ = "topic_routes"
+
+    topic: Mapped[str] = mapped_column(String(40), primary_key=True)
+    recipient_email: Mapped[str] = mapped_column(String(320), nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()
+    )
+
+
+class ContactMessage(Base):
+    __tablename__ = "contact_messages"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    email: Mapped[str] = mapped_column(String(320), nullable=False, index=True)
+    phone: Mapped[str | None] = mapped_column(String(10))
+    topic: Mapped[str] = mapped_column(String(40), nullable=False, index=True)
+    message: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="new", index=True)
+    source_ip: Mapped[str | None] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()
+    )
 
 
 class AuditLog(Base):

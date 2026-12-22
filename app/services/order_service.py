@@ -53,6 +53,76 @@ ALLOWED_ORDER_TRANSITIONS: dict[str, set[str]] = {
 }
 
 
+def build_checkout_quote(
+    db: Session,
+    *,
+    cart: Cart | None,
+    shipping_address,
+    settings: Settings,
+) -> dict:
+    if not cart:
+        raise ProblemException(status_code=422, code="empty_cart", title="Cart is empty")
+
+    items = list(db.scalars(
+        select(CartItem)
+        .options(selectinload(CartItem.variant).selectinload(ProductVariant.product))
+        .where(CartItem.cart_id == cart.id)
+        .order_by(CartItem.variant_id.asc())
+    ))
+    if not items:
+        raise ProblemException(status_code=422, code="empty_cart", title="Cart is empty")
+
+    pin = db.get(Pincode, shipping_address.pincode)
+    if not pin or not pin.is_serviceable:
+        raise ProblemException(
+            status_code=409,
+            code="pincode_not_serviceable",
+            title="Delivery unavailable for pincode",
+            detail=f"PIN {shipping_address.pincode} is not currently serviceable.",
+        )
+
+    now = utc_now()
+    subtotal = 0
+    tax_total = 0
+    for item in items:
+        variant = item.variant
+        product = variant.product if variant else None
+        if not variant or not product or not variant.is_active or product.status != "active":
+            raise ProblemException(status_code=409, code="item_unavailable", title="Item unavailable")
+        reserved = int(db.scalar(select(func.coalesce(func.sum(StockReservation.qty), 0)).where(
+            StockReservation.variant_id == variant.id,
+            StockReservation.status == "active",
+            StockReservation.expires_at > now,
+        )) or 0)
+        available = max(0, variant.stock_on_hand - reserved)
+        if item.qty > available:
+            raise ProblemException(
+                status_code=409,
+                code="out_of_stock",
+                title="Out of stock",
+                detail=f"Only {available} unit(s) available for {product.name} ({variant.label}).",
+            )
+        line_gross = variant.price_paise * item.qty
+        tax_total += compute_line_tax_inclusive(
+            line_gross_paise=line_gross,
+            gst_rate_bps=product.gst_rate_bps,
+            place_of_supply_state=shipping_address.state_code,
+            seller_state_code=settings.SELLER_STATE_CODE,
+        ).tax_paise
+        subtotal += line_gross
+
+    shipping, _ = compute_shipping_paise(subtotal_paise=subtotal, settings=settings)
+    return {
+        "subtotal_paise": subtotal,
+        "discount_paise": 0,
+        "shipping_paise": shipping,
+        "tax_included_paise": tax_total,
+        "total_paise": subtotal + shipping,
+        "currency": "INR",
+        "quote_expires_at": now + timedelta(minutes=5),
+    }
+
+
 def _generate_order_no(db: Session) -> str:
     if db.bind and db.bind.dialect.name == "postgresql":
         return str(db.scalar(text("SELECT generate_order_no('SD')")))
@@ -450,12 +520,13 @@ def _finalize_paid_order(
         return
 
     if amount_paise != order.total_paise:
+        previous_status = order.status
         order.status = "payment_failed"
         order.payment_status = "failed"
         db.add(
             OrderEvent(
                 order_id=order.id,
-                from_status=order.status,
+                from_status=previous_status,
                 to_status="payment_failed",
                 event_type="payment",
                 note=f"Amount mismatch: charged {amount_paise}, expected {order.total_paise}",

@@ -19,6 +19,9 @@ from .entities import (
     Shipment,
     StockMovement,
     StockReservation,
+    Store,
+    TopicRoute,
+    ContactMessage,
     User,
     WebhookEvent,
 )
@@ -44,6 +47,9 @@ __all__ = [
     "Shipment",
     "StockMovement",
     "StockReservation",
+    "Store",
+    "TopicRoute",
+    "ContactMessage",
     "User",
     "WebhookEvent",
 ]

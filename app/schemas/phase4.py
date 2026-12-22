@@ -111,6 +111,16 @@ class CheckoutResponse(BaseModel):
     prefill: CheckoutPrefill
 
 
+class CheckoutQuoteResponse(BaseModel):
+    subtotal_paise: int
+    discount_paise: int
+    shipping_paise: int
+    tax_included_paise: int
+    total_paise: int
+    currency: str = "INR"
+    quote_expires_at: datetime
+
+
 class PaymentVerifyRequest(BaseModel):
     razorpay_order_id: str
     razorpay_payment_id: str

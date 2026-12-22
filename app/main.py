@@ -10,8 +10,10 @@ from app.routers import (
     cart,
     catalog,
     checkout,
+    contact,
     health,
     orders,
+    stores,
     webhooks,
 )
 
@@ -52,5 +54,7 @@ app.include_router(catalog.router, prefix=settings.API_PREFIX)
 app.include_router(cart.router, prefix=settings.API_PREFIX)
 app.include_router(checkout.router, prefix=settings.API_PREFIX)
 app.include_router(orders.router, prefix=settings.API_PREFIX)
+app.include_router(stores.router, prefix=settings.API_PREFIX)
+app.include_router(contact.router, prefix=settings.API_PREFIX)
 app.include_router(webhooks.router, prefix=settings.API_PREFIX)
 app.include_router(admin.router, prefix=settings.API_PREFIX)

@@ -7,6 +7,7 @@ from app.core.security import rate_limiter
 from app.models import User
 from app.schemas.phase4 import (
     CheckoutRequest,
+    CheckoutQuoteResponse,
     CheckoutResponse,
     OrderOut,
     PaymentVerifyRequest,
@@ -52,6 +53,26 @@ def start_checkout(
         payload=payload,
         idempotency_key=idempotency_key,
         settings=settings,
+    )
+
+
+@router.post(
+    "/checkout/quote",
+    response_model=CheckoutQuoteResponse,
+    dependencies=[Depends(verify_csrf)],
+)
+def checkout_quote(
+    payload: CheckoutRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User | None = Depends(get_optional_user),
+    settings: Settings = Depends(get_settings),
+):
+    rate_limiter.check(f"quote:{_client_ip(request)}", limit=40, window_seconds=300)
+    raw_cart = request.cookies.get(settings.CART_COOKIE_NAME)
+    cart, _ = cart_service.resolve_cart(db, user=user, raw_cart_token=raw_cart, create_if_missing=False)
+    return order_service.build_checkout_quote(
+        db, cart=cart, shipping_address=payload.shipping_address, settings=settings
     )
 
 
