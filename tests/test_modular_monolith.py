@@ -436,6 +436,181 @@ def test_admin_settings_payment_logs_and_ops_capabilities(api_client):
     assert api_client.get("/api/v1/admin/payments/logs").status_code == 403
 
 
+def test_partial_refund_late_payment_admin_cancel_and_shipment_delivery_sync(api_client):
+    from apps.catalog.models import ProductVariant
+    from apps.inventory.models import StockReservation
+    from apps.orders.models import Order
+
+    csrf = _csrf(api_client)
+    _login(api_client, csrf, "consumer@zuko.example", "ConsumerZuko#2026!")
+
+    shipping_address = {
+        "full_name": "Aarav Mehta",
+        "phone": "9820044556",
+        "line1": "12 Marine Drive",
+        "city": "Mumbai",
+        "state": "Maharashtra",
+        "state_code": "27",
+        "pincode": "400001",
+    }
+
+    # 1. Place order for 3 bottles (36000 + 4900 shipping = 40900), capture, dispatch, deliver, partial refund
+    api_client.post(
+        "/api/v1/cart/items",
+        {"sku": "ZUK-LEM-300-01", "qty": 3},
+        format="json",
+        HTTP_X_CSRF_TOKEN=csrf,
+    )
+    co = api_client.post(
+        "/api/v1/checkout",
+        {
+            "contact": {"email": "consumer@zuko.example", "phone": "9820044556"},
+            "shipping_address": shipping_address,
+        },
+        format="json",
+        HTTP_X_CSRF_TOKEN=csrf,
+        HTTP_IDEMPOTENCY_KEY="idem-rel-1",
+    )
+    assert co.status_code == 201
+    order_no = co.json()["order_no"]
+    assert api_client.post(
+        "/api/v1/payments/test-complete",
+        {"order_no": order_no, "outcome": "captured"},
+        format="json",
+        HTTP_X_CSRF_TOKEN=csrf,
+    ).status_code == 200
+
+    _login(api_client, csrf, "admin@zuko.example", "AdminZuko#2026!")
+    assert api_client.post(
+        f"/api/v1/admin/orders/{order_no}/shipments",
+        {"carrier": "BlueDart Cold", "awb": "AWB999"},
+        format="json",
+        HTTP_X_CSRF_TOKEN=csrf,
+    ).status_code == 201
+
+    ofd = api_client.post(
+        f"/api/v1/admin/orders/{order_no}/status",
+        {"to_status": "out_for_delivery"},
+        format="json",
+        HTTP_X_CSRF_TOKEN=csrf,
+    )
+    assert ofd.status_code == 200 and ofd.json()["shipments"][0]["status"] == "out_for_delivery"
+
+    delivered = api_client.post(
+        f"/api/v1/admin/orders/{order_no}/status",
+        {"to_status": "delivered"},
+        format="json",
+        HTTP_X_CSRF_TOKEN=csrf,
+    )
+    assert delivered.status_code == 200
+    assert delivered.json()["shipments"][0]["status"] == "delivered"
+    assert delivered.json()["shipments"][0]["delivered_at"] is not None
+
+    # Partial refund keeps order status as 'delivered' and invoice accessible
+    part_ref = api_client.post(
+        f"/api/v1/admin/orders/{order_no}/refund",
+        {"amount_paise": 12000, "reason": "1 bottle damaged"},
+        format="json",
+        HTTP_X_CSRF_TOKEN=csrf,
+    )
+    assert part_ref.status_code == 202
+    assert part_ref.json()["payment_status"] == "partially_refunded"
+    assert part_ref.json()["order_status"] == "delivered"
+
+    # Excess refund blocked, second partial refund completing total marks 'refunded'
+    over_ref = api_client.post(
+        f"/api/v1/admin/orders/{order_no}/refund",
+        {"amount_paise": 30000, "reason": "Too high"},
+        format="json",
+        HTTP_X_CSRF_TOKEN=csrf,
+    )
+    assert over_ref.status_code == 400
+
+    rem_ref = api_client.post(
+        f"/api/v1/admin/orders/{order_no}/refund",
+        {"amount_paise": 28900, "reason": "Remaining refund"},
+        format="json",
+        HTTP_X_CSRF_TOKEN=csrf,
+    )
+    assert rem_ref.status_code == 202
+    assert rem_ref.json()["payment_status"] == "refunded"
+    assert rem_ref.json()["order_status"] == "refunded"
+
+    # 2. Admin cancel from paid with restock=True restores stock
+    _login(api_client, csrf, "consumer@zuko.example", "ConsumerZuko#2026!")
+    api_client.post(
+        "/api/v1/cart/items",
+        {"sku": "ZUK-CRN-300-01", "qty": 2},
+        format="json",
+        HTTP_X_CSRF_TOKEN=csrf,
+    )
+    co2 = api_client.post(
+        "/api/v1/checkout",
+        {
+            "contact": {"email": "consumer@zuko.example", "phone": "9820044556"},
+            "shipping_address": shipping_address,
+        },
+        format="json",
+        HTTP_X_CSRF_TOKEN=csrf,
+        HTTP_IDEMPOTENCY_KEY="idem-rel-2",
+    )
+    order2 = co2.json()["order_no"]
+    api_client.post(
+        "/api/v1/payments/test-complete",
+        {"order_no": order2, "outcome": "captured"},
+        format="json",
+        HTTP_X_CSRF_TOKEN=csrf,
+    )
+    stock_after_pay = ProductVariant.objects.get(sku="ZUK-CRN-300-01").stock_on_hand
+
+    _login(api_client, csrf, "admin@zuko.example", "AdminZuko#2026!")
+    cancel2 = api_client.post(
+        f"/api/v1/admin/orders/{order2}/status",
+        {"to_status": "cancelled", "restock": True},
+        format="json",
+        HTTP_X_CSRF_TOKEN=csrf,
+    )
+    assert cancel2.status_code == 200
+    assert ProductVariant.objects.get(sku="ZUK-CRN-300-01").stock_on_hand == stock_after_pay + 2
+
+    # 3. Late payment after reservation expiry blocks oversell & auto-refunds when out of stock
+    _login(api_client, csrf, "consumer@zuko.example", "ConsumerZuko#2026!")
+    api_client.post(
+        "/api/v1/cart/items",
+        {"sku": "ZUK-CRN-300-01", "qty": 2},
+        format="json",
+        HTTP_X_CSRF_TOKEN=csrf,
+    )
+    co3 = api_client.post(
+        "/api/v1/checkout",
+        {
+            "contact": {"email": "consumer@zuko.example", "phone": "9820044556"},
+            "shipping_address": shipping_address,
+        },
+        format="json",
+        HTTP_X_CSRF_TOKEN=csrf,
+        HTTP_IDEMPOTENCY_KEY="idem-rel-3",
+    )
+    order3 = co3.json()["order_no"]
+    order3_obj = Order.objects.get(order_no=order3)
+    StockReservation.objects.filter(order_id=order3_obj.id).update(
+        status=StockReservation.STATUS_EXPIRED
+    )
+    # Zero out stock on hand while hold was expired
+    ProductVariant.objects.filter(sku="ZUK-CRN-300-01").update(stock_on_hand=0)
+
+    late_pay = api_client.post(
+        "/api/v1/payments/test-complete",
+        {"order_no": order3, "outcome": "captured"},
+        format="json",
+        HTTP_X_CSRF_TOKEN=csrf,
+    )
+    assert late_pay.status_code == 200
+    assert late_pay.json()["status"] == "refunded"
+    assert late_pay.json()["payment_status"] == "refunded"
+    assert ProductVariant.objects.get(sku="ZUK-CRN-300-01").stock_on_hand == 0
+
+
 def test_asgi_websocket_order_tracking_consumer(transactional_db):
     from asgiref.sync import async_to_sync
 
@@ -599,3 +774,132 @@ def test_admin_variant_update_delete_and_inventory_movements(api_client):
         HTTP_X_CSRF_TOKEN=csrf,
     )
     assert del_p.status_code == 204
+
+
+def test_consumer_return_request_and_admin_resolution(api_client):
+    from apps.catalog.models import ProductVariant
+
+    csrf = _csrf(api_client)
+    _login(api_client, csrf, "consumer@zuko.example", "ConsumerZuko#2026!")
+
+    api_client.post(
+        "/api/v1/cart/items",
+        {"sku": "ZUK-LEM-300-01", "qty": 2},
+        format="json",
+        HTTP_X_CSRF_TOKEN=csrf,
+    )
+    shipping = {
+        "full_name": "Rhea Nair",
+        "phone": "9811122334",
+        "line1": "10 Linking Road",
+        "city": "Mumbai",
+        "state": "Maharashtra",
+        "state_code": "27",
+        "pincode": "400001",
+    }
+    co = api_client.post(
+        "/api/v1/checkout",
+        {
+            "contact": {"email": "consumer@zuko.example", "phone": "9811122334"},
+            "shipping_address": shipping,
+        },
+        format="json",
+        HTTP_X_CSRF_TOKEN=csrf,
+        HTTP_IDEMPOTENCY_KEY="idem-return-req-1",
+    )
+    assert co.status_code == 201
+    order_no = co.json()["order_no"]
+    rzp_order_id = co.json()["razorpay_order_id"]
+
+    wh_body = json.dumps(
+        {
+            "event": "payment.captured",
+            "payload": {
+                "payment": {
+                    "entity": {
+                        "id": "pay_ret_1001",
+                        "order_id": rzp_order_id,
+                        "method": "upi",
+                    }
+                }
+            },
+        }
+    ).encode("utf-8")
+    sig = hmac.new(
+        settings.RAZORPAY_WEBHOOK_SECRET.encode("utf-8"), wh_body, hashlib.sha256
+    ).hexdigest()
+    w = api_client.post(
+        "/api/v1/webhooks/razorpay",
+        data=wh_body,
+        content_type="application/json",
+        HTTP_X_RAZORPAY_SIGNATURE=sig,
+        HTTP_X_RAZORPAY_EVENT_ID="evt_ret_1001",
+    )
+    assert w.status_code == 200
+
+    # Admin progresses order -> shipped -> delivered
+    _login(api_client, csrf, "admin@zuko.example", "AdminZuko#2026!")
+    for step in ("processing", "shipped", "delivered"):
+        res = api_client.post(
+            f"/api/v1/admin/orders/{order_no}/status",
+            {"to_status": step},
+            format="json",
+            HTTP_X_CSRF_TOKEN=csrf,
+        )
+        assert res.status_code == 200
+
+    # Consumer views delivered order & submits partial return request
+    _login(api_client, csrf, "consumer@zuko.example", "ConsumerZuko#2026!")
+    detail = api_client.get(f"/api/v1/orders/{order_no}")
+    assert detail.status_code == 200
+    assert detail.json()["payment_method"] == "Razorpay · UPI"
+    assert detail.json()["can_request_return"] is True
+
+    ret = api_client.post(
+        f"/api/v1/orders/{order_no}/return-request",
+        {
+            "reason_code": "damaged_bottle",
+            "reason_note": "One bottle cap cracked on arrival.",
+            "requested_amount_paise": 12000,
+        },
+        format="json",
+        HTTP_X_CSRF_TOKEN=csrf,
+    )
+    assert ret.status_code == 201
+    assert ret.json()["can_request_return"] is False
+    req_id = ret.json()["return_requests"][0]["id"]
+
+    # Duplicate open return request is blocked
+    dup = api_client.post(
+        f"/api/v1/orders/{order_no}/return-request",
+        {"reason_code": "other"},
+        format="json",
+        HTTP_X_CSRF_TOKEN=csrf,
+    )
+    assert dup.status_code == 409
+
+    # Admin lists and approves return request with restock
+    _login(api_client, csrf, "admin@zuko.example", "AdminZuko#2026!")
+    stock_before = ProductVariant.objects.get(sku="ZUK-LEM-300-01").stock_on_hand
+
+    listed = api_client.get("/api/v1/admin/returns?status=requested")
+    assert listed.status_code == 200
+    assert any(r["id"] == req_id for r in listed.json()["data"])
+
+    resolved = api_client.post(
+        f"/api/v1/admin/returns/{req_id}/resolve",
+        {
+            "action": "approve_and_refund",
+            "resolution_note": "Approved damaged bottle refund.",
+            "restock": True,
+        },
+        format="json",
+        HTTP_X_CSRF_TOKEN=csrf,
+    )
+    assert resolved.status_code == 200
+    body = resolved.json()
+    assert body["payment_status"] == "partially_refunded"
+    assert body["status"] == "delivered"
+    assert body["refunded_paise"] == 12000
+    assert body["return_requests"][0]["status"] == "refunded"
+    assert ProductVariant.objects.get(sku="ZUK-LEM-300-01").stock_on_hand == stock_before + 2

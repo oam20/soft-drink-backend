@@ -92,28 +92,76 @@ def reserve_stock_for_order(*, order_id, cart_items) -> timedelta:
     return timedelta(minutes=ttl_minutes)
 
 
-def commit_order_reservations(*, order_id, order_no: str) -> None:
+def commit_order_reservations(*, order_id, order_no: str, order_items=None) -> tuple[bool, str | None]:
+    """Commit active stock holds, or safely re-claim stock if reservations expired before late payment."""
     reservations = list(
-        StockReservation.objects.select_for_update().filter(
-            order_id=order_id, status=StockReservation.STATUS_ACTIVE
-        )
+        StockReservation.objects.select_for_update().filter(order_id=order_id)
     )
-    for res in reservations:
-        variant = ProductVariant.objects.select_for_update().get(id=res.variant_id)
-        variant.stock_on_hand = max(0, variant.stock_on_hand - res.qty)
+    active = [r for r in reservations if r.status == StockReservation.STATUS_ACTIVE]
+
+    if active:
+        for res in active:
+            variant = ProductVariant.objects.select_for_update().get(id=res.variant_id)
+            variant.stock_on_hand = max(0, variant.stock_on_hand - res.qty)
+            variant.save(update_fields=["stock_on_hand", "updated_at"])
+
+            StockMovement.objects.create(
+                variant=variant,
+                delta=-res.qty,
+                balance_after=variant.stock_on_hand,
+                reason="sale",
+                reference_type="order",
+                reference_id=order_no,
+                note=f"Committed sale for order {order_no}",
+            )
+            res.status = StockReservation.STATUS_COMMITTED
+            res.save(update_fields=["status"])
+        return True, None
+
+    if not order_items:
+        return True, None
+
+    # Late payment after reservation expiry: verify live stock across all items before committing
+    locked_variants: list[tuple[object, ProductVariant]] = []
+    for oi in order_items:
+        variant = ProductVariant.objects.select_for_update().get(id=oi.variant_id)
+        available = get_available_qty(variant)
+        if oi.qty > available:
+            return (
+                False,
+                f"Insufficient stock for {oi.sku} after hold expiry (needed {oi.qty}, available {available}).",
+            )
+        locked_variants.append((oi, variant))
+
+    res_by_variant = {r.variant_id: r for r in reservations}
+    now = utc_now()
+    for oi, variant in locked_variants:
+        variant.stock_on_hand = max(0, variant.stock_on_hand - oi.qty)
         variant.save(update_fields=["stock_on_hand", "updated_at"])
 
         StockMovement.objects.create(
             variant=variant,
-            delta=-res.qty,
+            delta=-oi.qty,
             balance_after=variant.stock_on_hand,
             reason="sale",
             reference_type="order",
             reference_id=order_no,
-            note=f"Committed sale for order {order_no}",
+            note=f"Committed late-payment sale for order {order_no}",
         )
-        res.status = StockReservation.STATUS_COMMITTED
-        res.save(update_fields=["status"])
+        existing_res = res_by_variant.get(variant.id)
+        if existing_res:
+            existing_res.status = StockReservation.STATUS_COMMITTED
+            existing_res.save(update_fields=["status"])
+        else:
+            StockReservation.objects.create(
+                order_id=order_id,
+                variant=variant,
+                qty=oi.qty,
+                status=StockReservation.STATUS_COMMITTED,
+                expires_at=now,
+            )
+
+    return True, None
 
 
 def release_order_reservations(*, order_id) -> None:

@@ -25,6 +25,8 @@ from apps.orders.views import (
     AdminOrderDetailView,
     AdminOrderListView,
     AdminOrderStatusView,
+    AdminReturnListView,
+    AdminReturnResolveView,
 )
 from apps.payments.views import AdminPaymentLogsView, AdminRefundView
 from shared.urls import flex_path
@@ -104,5 +106,11 @@ urlpatterns = [
         "orders/<str:order_no>/refund",
         AdminRefundView.as_view(),
         name="admin-order-refund",
+    ),
+    flex_path("returns", AdminReturnListView.as_view(), name="admin-returns"),
+    flex_path(
+        "returns/<uuid:request_id>/resolve",
+        AdminReturnResolveView.as_view(),
+        name="admin-return-resolve",
     ),
 ]

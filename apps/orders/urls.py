@@ -4,6 +4,7 @@ from apps.orders.views import (
     OrderDetailView,
     OrderInvoiceView,
     OrderListView,
+    OrderReturnRequestView,
 )
 from shared.urls import flex_path
 
@@ -13,4 +14,9 @@ urlpatterns = [
     flex_path("<str:order_no>", OrderDetailView.as_view(), name="orders-detail"),
     flex_path("<str:order_no>/cancel", OrderCancelView.as_view(), name="orders-cancel"),
     flex_path("<str:order_no>/invoice", OrderInvoiceView.as_view(), name="orders-invoice"),
+    flex_path(
+        "<str:order_no>/return-request",
+        OrderReturnRequestView.as_view(),
+        name="orders-return-request",
+    ),
 ]

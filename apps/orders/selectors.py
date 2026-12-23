@@ -1,7 +1,7 @@
 from django.conf import settings
 from django.db.models import Q
 
-from apps.orders.models import Order
+from apps.orders.models import Order, ReturnRequest
 from apps.orders.policies import require_order_view_access
 from apps.pricing.services import compute_shipping_paise
 from shared.exceptions import DomainError
@@ -9,7 +9,9 @@ from shared.exceptions import DomainError
 
 def load_order_by_no(order_no: str) -> Order | None:
     return (
-        Order.objects.prefetch_related("items", "events", "shipments", "payments")
+        Order.objects.prefetch_related(
+            "items", "events", "shipments", "payments", "refunds", "return_requests"
+        )
         .filter(order_no=order_no)
         .first()
     )
@@ -20,13 +22,67 @@ def serialize_order(order: Order) -> dict:
     items = list(order.items.all())
     events = list(order.events.all())
     shipments = list(order.shipments.all())
+    payments = list(order.payments.all())
+    refunds = list(order.refunds.all())
+    return_requests = list(order.return_requests.all())
+    refunded_paise = sum(r.amount_paise for r in refunds if r.status == "processed")
+    has_captured_invoice = order.payment_status in {
+        "captured",
+        "partially_refunded",
+        "refunded",
+    }
+
+    captured_payment = next(
+        (
+            p
+            for p in reversed(payments)
+            if p.status in {"captured", "refunded", "partially_refunded"}
+        ),
+        payments[-1] if payments else None,
+    )
+    if captured_payment:
+        provider_label = (
+            "Razorpay"
+            if captured_payment.provider == "razorpay"
+            else captured_payment.provider.title()
+        )
+        if captured_payment.method:
+            m = captured_payment.method.strip()
+            m_fmt = m.upper() if len(m) <= 4 else m.title()
+            payment_method = f"{provider_label} · {m_fmt}"
+        else:
+            payment_method = provider_label
+    else:
+        payment_method = "Pending Payment"
+
+    delivered_dates = [s.delivered_at for s in shipments if s.delivered_at is not None]
+    delivered_at = max(delivered_dates).isoformat() if delivered_dates else None
+
+    remaining_refundable = max(0, order.total_paise - refunded_paise)
+    has_open_return = any(rr.status == ReturnRequest.STATUS_REQUESTED for rr in return_requests)
+    can_request_return = (
+        order.status
+        in {
+            Order.STATUS_PAID,
+            Order.STATUS_PROCESSING,
+            Order.STATUS_SHIPPED,
+            Order.STATUS_OFD,
+            Order.STATUS_DELIVERED,
+        }
+        and order.payment_status in {"captured", "partially_refunded"}
+        and remaining_refundable > 0
+        and not has_open_return
+    )
+
     return {
         "order_no": order.order_no,
         "status": order.status,
         "payment_status": order.payment_status,
+        "payment_method": payment_method,
         "total_paise": order.total_paise,
         "item_count": sum(i.qty for i in items),
         "placed_at": order.placed_at.isoformat(),
+        "delivered_at": delivered_at,
         "contact_email": order.guest_email or (order.user.email if order.user else ""),
         "contact_phone": order.guest_phone or "",
         "shipping_address": order.shipping_address,
@@ -80,8 +136,37 @@ def serialize_order(order: Order) -> dict:
             }
             for s in shipments
         ],
-        "invoice_no": f"INV-{order.order_no}" if order.payment_status == "captured" else None,
-        "invoice_available": order.payment_status == "captured",
+        "refunded_paise": refunded_paise,
+        "refunds": [
+            {
+                "id": str(r.id),
+                "amount_paise": r.amount_paise,
+                "reason": r.reason,
+                "status": r.status,
+                "provider_refund_id": r.provider_refund_id,
+                "created_at": r.created_at.isoformat(),
+            }
+            for r in refunds
+        ],
+        "invoice_no": f"INV-{order.order_no}" if has_captured_invoice else None,
+        "invoice_available": has_captured_invoice,
+        "can_request_return": can_request_return,
+        "return_requests": [
+            {
+                "id": str(rr.id),
+                "reason_code": rr.reason_code,
+                "reason_label": rr.get_reason_code_display(),
+                "reason_note": rr.reason_note,
+                "requested_amount_paise": rr.requested_amount_paise,
+                "status": rr.status,
+                "resolution_note": rr.resolution_note,
+                "restock": rr.restock,
+                "refund_id": str(rr.refund_id) if rr.refund_id else None,
+                "resolved_at": rr.resolved_at.isoformat() if rr.resolved_at else None,
+                "created_at": rr.created_at.isoformat(),
+            }
+            for rr in return_requests
+        ],
     }
 
 
@@ -102,6 +187,38 @@ def list_user_orders(*, user, page: int = 1, page_size: int = 20) -> tuple[list[
         for o in rows
     ]
     return summaries, total
+
+
+def admin_list_return_requests(
+    *, page: int = 1, page_size: int = 50, status: str | None = None
+) -> tuple[list[dict], int]:
+    qs = ReturnRequest.objects.select_related("order", "order__user").all()
+    if status:
+        qs = qs.filter(status=status)
+    total = qs.count()
+    offset = (page - 1) * page_size
+    rows = list(qs[offset : offset + page_size])
+    items = [
+        {
+            "id": str(rr.id),
+            "order_no": rr.order.order_no,
+            "order_status": rr.order.status,
+            "order_total_paise": rr.order.total_paise,
+            "customer_email": rr.order.guest_email or (rr.order.user.email if rr.order.user else ""),
+            "reason_code": rr.reason_code,
+            "reason_label": rr.get_reason_code_display(),
+            "reason_note": rr.reason_note,
+            "requested_amount_paise": rr.requested_amount_paise,
+            "status": rr.status,
+            "resolution_note": rr.resolution_note,
+            "restock": rr.restock,
+            "refund_id": str(rr.refund_id) if rr.refund_id else None,
+            "resolved_at": rr.resolved_at.isoformat() if rr.resolved_at else None,
+            "created_at": rr.created_at.isoformat(),
+        }
+        for rr in rows
+    ]
+    return items, total
 
 
 def get_user_order(*, user, order_no: str) -> dict:
@@ -142,7 +259,7 @@ def build_invoice_data(*, user, order_no: str) -> dict:
     if not order:
         raise DomainError(status_code=404, code="NOT_FOUND", message="Order not found.")
     require_order_view_access(user, order)
-    if order.payment_status != "captured":
+    if order.payment_status not in {"captured", "partially_refunded", "refunded"}:
         raise DomainError(
             status_code=409,
             code="INVOICE_UNAVAILABLE",
@@ -197,3 +314,35 @@ def admin_list_orders(
         for o in rows
     ]
     return summaries, total
+
+
+def admin_list_return_requests(
+    *, page: int = 1, page_size: int = 50, status: str | None = None
+) -> tuple[list[dict], int]:
+    qs = ReturnRequest.objects.select_related("order", "order__user").all()
+    if status:
+        qs = qs.filter(status=status)
+    total = qs.count()
+    offset = (page - 1) * page_size
+    rows = list(qs[offset : offset + page_size])
+    items = [
+        {
+            "id": str(rr.id),
+            "order_no": rr.order.order_no,
+            "order_status": rr.order.status,
+            "order_total_paise": rr.order.total_paise,
+            "customer_email": rr.order.guest_email or (rr.order.user.email if rr.order.user else ""),
+            "reason_code": rr.reason_code,
+            "reason_label": rr.get_reason_code_display(),
+            "reason_note": rr.reason_note,
+            "requested_amount_paise": rr.requested_amount_paise,
+            "status": rr.status,
+            "resolution_note": rr.resolution_note,
+            "restock": rr.restock,
+            "refund_id": str(rr.refund_id) if rr.refund_id else None,
+            "resolved_at": rr.resolved_at.isoformat() if rr.resolved_at else None,
+            "created_at": rr.created_at.isoformat(),
+        }
+        for rr in rows
+    ]
+    return items, total

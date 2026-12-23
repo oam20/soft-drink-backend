@@ -94,3 +94,69 @@ class OrderEvent(models.Model):
 
     class Meta:
         ordering = ["created_at", "id"]
+
+
+class ReturnRequest(models.Model):
+    STATUS_REQUESTED = "requested"
+    STATUS_APPROVED = "approved"
+    STATUS_REJECTED = "rejected"
+    STATUS_REFUNDED = "refunded"
+
+    STATUS_CHOICES = [
+        (STATUS_REQUESTED, "Requested"),
+        (STATUS_APPROVED, "Approved"),
+        (STATUS_REJECTED, "Rejected"),
+        (STATUS_REFUNDED, "Refunded"),
+    ]
+
+    REASON_DAMAGED = "damaged_bottle"
+    REASON_WRONG = "wrong_item"
+    REASON_MISSING = "missing_item"
+    REASON_QUALITY = "quality_issue"
+    REASON_OTHER = "other"
+
+    REASON_CHOICES = [
+        (REASON_DAMAGED, "Damaged bottle / seal"),
+        (REASON_WRONG, "Wrong flavour or pack"),
+        (REASON_MISSING, "Missing item"),
+        (REASON_QUALITY, "Quality issue"),
+        (REASON_OTHER, "Other"),
+    ]
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    order = models.ForeignKey(Order, on_delete=models.CASCADE, related_name="return_requests")
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="return_requests",
+    )
+    reason_code = models.CharField(max_length=40, choices=REASON_CHOICES)
+    reason_note = models.TextField(null=True, blank=True)
+    requested_amount_paise = models.IntegerField()
+    status = models.CharField(
+        max_length=24, choices=STATUS_CHOICES, default=STATUS_REQUESTED, db_index=True
+    )
+    resolution_note = models.TextField(null=True, blank=True)
+    restock = models.BooleanField(default=False)
+    refund = models.ForeignKey(
+        "payments.Refund",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="return_requests",
+    )
+    resolved_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="resolved_return_requests",
+    )
+    resolved_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at"]

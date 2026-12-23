@@ -1,5 +1,6 @@
 import hashlib
 import hmac
+import secrets
 
 import httpx
 from django.conf import settings
@@ -32,6 +33,30 @@ def create_razorpay_order(*, amount_paise: int, receipt: str) -> str:
             status_code=502,
             code="PAYMENT_GATEWAY_ERROR",
             message="Unable to create payment order with Razorpay. Please retry shortly.",
+        )
+    return resp.json()["id"]
+
+
+def create_razorpay_refund(
+    *, provider_payment_id: str, amount_paise: int, reason: str | None = None
+) -> str:
+    if is_mock_razorpay():
+        return f"rfnd_mock_{secrets.token_hex(4)}"
+
+    resp = httpx.post(
+        f"https://api.razorpay.com/v1/payments/{provider_payment_id}/refund",
+        auth=(settings.RAZORPAY_KEY_ID, settings.RAZORPAY_KEY_SECRET),
+        json={
+            "amount": amount_paise,
+            "notes": {"reason": (reason or "Admin refund")[:200]},
+        },
+        timeout=10.0,
+    )
+    if resp.status_code not in (200, 201):
+        raise DomainError(
+            status_code=502,
+            code="REFUND_GATEWAY_ERROR",
+            message="Razorpay rejected the refund request. Please check payment status and retry.",
         )
     return resp.json()["id"]
 

@@ -11,6 +11,7 @@ from apps.orders.consumers import broadcast_order_update
 from apps.orders.models import Order, OrderEvent
 from apps.orders.selectors import load_order_by_no, serialize_order
 from apps.payments.gateway import (
+    create_razorpay_refund,
     is_mock_razorpay,
     verify_checkout_signature,
     verify_webhook_signature,
@@ -35,7 +36,7 @@ def finalize_paid_order(
     method: str | None = None,
     raw_payload: dict | None = None,
 ) -> Order:
-    if order.payment_status == "captured" and order.status != Order.STATUS_PENDING:
+    if order.payment_status in {"captured", "partially_refunded", "refunded"} and order.status != Order.STATUS_PENDING:
         return order
 
     payment.provider_payment_id = provider_payment_id
@@ -46,12 +47,65 @@ def finalize_paid_order(
         payment.raw_payload = raw_payload
     payment.save()
 
+    committed, conflict_reason = commit_order_reservations(
+        order_id=order.id,
+        order_no=order.order_no,
+        order_items=list(order.items.all()),
+    )
+    _clear_buyer_cart(order)
+
+    if not committed:
+        order.payment_status = "captured"
+        order.status = Order.STATUS_CANCELLED
+        order.save(update_fields=["payment_status", "status", "updated_at"])
+
+        OrderEvent.objects.create(
+            order=order,
+            status=Order.STATUS_CANCELLED,
+            event_type="inventory.oversell_blocked",
+            note=conflict_reason or "Stock unavailable after reservation expiry.",
+        )
+
+        # Attempt automatic full refund when stock could not be secured
+        try:
+            refund_id = create_razorpay_refund(
+                provider_payment_id=provider_payment_id,
+                amount_paise=order.total_paise,
+                reason="Auto-refund: stock unavailable after hold expiry",
+            )
+            Refund.objects.create(
+                order=order,
+                payment=payment,
+                provider_refund_id=refund_id,
+                amount_paise=order.total_paise,
+                reason="Auto-refund: stock unavailable after reservation expiry",
+                status="processed",
+            )
+            order.payment_status = "refunded"
+            order.status = Order.STATUS_REFUNDED
+            order.save(update_fields=["payment_status", "status", "updated_at"])
+            OrderEvent.objects.create(
+                order=order,
+                status=Order.STATUS_REFUNDED,
+                event_type="order.refunded",
+                note="Automatic full refund issued after expired-hold stock conflict.",
+            )
+        except DomainError as exc:
+            OrderEvent.objects.create(
+                order=order,
+                status=Order.STATUS_CANCELLED,
+                event_type="refund.manual_required",
+                note=f"Auto-refund failed ({exc.message}); manual refund required.",
+            )
+
+        broadcast_order_update(
+            order.order_no, status=order.status, payment_status=order.payment_status
+        )
+        return order
+
     order.payment_status = "captured"
     order.status = Order.STATUS_PAID
     order.save(update_fields=["payment_status", "status", "updated_at"])
-
-    commit_order_reservations(order_id=order.id, order_no=order.order_no)
-    _clear_buyer_cart(order)
 
     OrderEvent.objects.create(
         order=order,
@@ -236,11 +290,11 @@ def admin_issue_refund(
     order = Order.objects.select_for_update().filter(order_no=order_no).first()
     if not order:
         raise DomainError(status_code=404, code="NOT_FOUND", message="Order not found.")
-    if order.payment_status != "captured":
+    if order.payment_status not in {"captured", "partially_refunded"}:
         raise DomainError(
             status_code=409,
             code="REFUND_NOT_ALLOWED",
-            message="Only captured payments can be refunded.",
+            message="Only captured or partially refunded orders can be refunded.",
         )
 
     payment = Payment.objects.filter(order=order, status="captured").first()
@@ -251,32 +305,54 @@ def admin_issue_refund(
             message="Captured payment not found.",
         )
 
-    if amount_paise > order.total_paise:
+    already_refunded = sum(
+        r.amount_paise
+        for r in Refund.objects.filter(order=order, status="processed")
+    )
+    remaining_refundable = order.total_paise - already_refunded
+    if remaining_refundable <= 0:
+        raise DomainError(
+            status_code=409,
+            code="ALREADY_REFUNDED",
+            message="This order has already been fully refunded.",
+        )
+    if amount_paise > remaining_refundable:
         raise DomainError(
             status_code=400,
             code="INVALID_REFUND_AMOUNT",
-            message="Refund amount cannot exceed order total.",
-            fields={"amount_paise": ["Exceeds order total."]},
+            message=f"Refund amount exceeds remaining refundable balance (₹{remaining_refundable / 100:.2f}).",
+            fields={"amount_paise": ["Exceeds remaining refundable amount."]},
         )
 
+    provider_refund_id = create_razorpay_refund(
+        provider_payment_id=payment.provider_payment_id or payment.provider_order_id,
+        amount_paise=amount_paise,
+        reason=reason,
+    )
     refund = Refund.objects.create(
         order=order,
         payment=payment,
-        provider_refund_id=f"rfnd_mock_{secrets.token_hex(4)}",
+        provider_refund_id=provider_refund_id,
         amount_paise=amount_paise,
         reason=reason.strip(),
         status="processed",
         created_by=actor.id,
     )
-    order.payment_status = "refunded"
-    order.status = Order.STATUS_REFUNDED
+
+    cumulative_refunded = already_refunded + amount_paise
+    is_full_refund = cumulative_refunded >= order.total_paise
+    if is_full_refund:
+        order.payment_status = "refunded"
+        order.status = Order.STATUS_REFUNDED
+    else:
+        order.payment_status = "partially_refunded"
     order.save(update_fields=["payment_status", "status", "updated_at"])
 
     OrderEvent.objects.create(
         order=order,
-        status=Order.STATUS_REFUNDED,
-        event_type="order.refunded",
-        note=f"Refunded ₹{amount_paise / 100:.2f} — {reason}",
+        status=order.status,
+        event_type="order.refunded" if is_full_refund else "order.partially_refunded",
+        note=f"{'Full' if is_full_refund else 'Partial'} refund of ₹{amount_paise / 100:.2f} — {reason}",
         actor=actor,
     )
     record_audit(
@@ -284,8 +360,13 @@ def admin_issue_refund(
         action="order.refund",
         entity_type="order",
         entity_id=order.order_no,
-        before=None,
-        after={"refund_id": str(refund.id), "amount_paise": amount_paise},
+        before={"refunded_paise": already_refunded},
+        after={
+            "refund_id": str(refund.id),
+            "amount_paise": amount_paise,
+            "cumulative_refunded_paise": cumulative_refunded,
+            "payment_status": order.payment_status,
+        },
         ip=ip,
     )
     broadcast_order_update(
@@ -295,4 +376,6 @@ def admin_issue_refund(
         "id": str(refund.id),
         "amount_paise": refund.amount_paise,
         "status": refund.status,
+        "payment_status": order.payment_status,
+        "order_status": order.status,
     }
