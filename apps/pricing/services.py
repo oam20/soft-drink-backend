@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 from decimal import Decimal, ROUND_HALF_UP
 
-from django.conf import settings
+from apps.customers.settings_store import get_runtime_store_config
 
 
 def round_half_up_int(numerator: int, denominator: int) -> int:
@@ -30,7 +30,7 @@ def compute_line_tax_inclusive(
     place_of_supply_state: str,
     seller_state_code: str | None = None,
 ) -> TaxSplit:
-    seller_state = seller_state_code or settings.SELLER_STATE_CODE
+    seller_state = seller_state_code or get_runtime_store_config()["seller_state_code"]
     if line_gross_paise < 0:
         raise ValueError("line_gross_paise cannot be negative")
     if gst_rate_bps == 0:
@@ -65,8 +65,9 @@ def compute_line_tax_inclusive(
 
 def compute_shipping_paise(*, subtotal_paise: int) -> tuple[int, int]:
     """Return (shipping_paise, free_shipping_remaining_paise)."""
-    threshold = settings.SHIPPING_FREE_OVER_PAISE
-    flat_fee = settings.SHIPPING_FLAT_FEE_PAISE
+    cfg = get_runtime_store_config()
+    threshold = cfg["shipping_free_over_paise"]
+    flat_fee = cfg["shipping_flat_fee_paise"]
     if subtotal_paise == 0:
         return 0, threshold
     if subtotal_paise >= threshold:

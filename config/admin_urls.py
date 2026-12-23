@@ -17,14 +17,16 @@ from apps.customauth.admin_views import (
     AdminUserListCreateView,
     AdminUserRevokeSessionsView,
 )
+from apps.customers.views import AdminStoreSettingsView
 from apps.fulfillment.views import AdminShipmentCreateView
 from apps.inventory.views import AdminInventoryMovementsView, AdminStockAdjustView
+from apps.notifications.views import AdminEmailLogsView, AdminEmailRetryView
 from apps.orders.views import (
     AdminOrderDetailView,
     AdminOrderListView,
     AdminOrderStatusView,
 )
-from apps.payments.views import AdminRefundView
+from apps.payments.views import AdminPaymentLogsView, AdminRefundView
 from shared.urls import flex_path
 
 urlpatterns = [
@@ -78,6 +80,14 @@ urlpatterns = [
     flex_path("contact/topics", AdminTopicRoutesView.as_view(), name="admin-contact-topics"),
     flex_path("pincodes", AdminPincodeListCreateView.as_view(), name="admin-pincodes"),
     flex_path("pincodes/<str:pincode>", AdminPincodeDetailView.as_view(), name="admin-pincode-detail"),
+    flex_path("settings", AdminStoreSettingsView.as_view(), name="admin-settings"),
+    flex_path("payments/logs", AdminPaymentLogsView.as_view(), name="admin-payment-logs"),
+    flex_path("notifications/logs", AdminEmailLogsView.as_view(), name="admin-email-logs"),
+    flex_path(
+        "notifications/logs/<int:log_id>/retry",
+        AdminEmailRetryView.as_view(),
+        name="admin-email-retry",
+    ),
     flex_path("orders", AdminOrderListView.as_view(), name="admin-orders"),
     flex_path("orders/<str:order_no>", AdminOrderDetailView.as_view(), name="admin-order-detail"),
     flex_path(

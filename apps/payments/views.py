@@ -2,6 +2,8 @@ from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.authorization.policies import require_permission
+from apps.payments.models import Payment, Refund, WebhookEvent
 from apps.payments.policies import require_refund_permission
 from apps.payments.serializers import (
     AdminRefundSerializer,
@@ -72,4 +74,53 @@ class AdminRefundView(CsrfProtectedMixin, APIView):
                 ip=get_client_ip(request),
             ),
             status=status.HTTP_202_ACCEPTED,
+        )
+
+
+class AdminPaymentLogsView(APIView):
+    def get(self, request):
+        require_permission(request.user, "logs:read")
+        payments = [
+            {
+                "id": str(p.id),
+                "order_no": p.order.order_no,
+                "provider": p.provider,
+                "provider_order_id": p.provider_order_id,
+                "provider_payment_id": p.provider_payment_id,
+                "method": p.method,
+                "amount_paise": p.amount_paise,
+                "status": p.status,
+                "created_at": p.created_at.isoformat(),
+            }
+            for p in Payment.objects.select_related("order").order_by("-created_at")[:40]
+        ]
+        refunds = [
+            {
+                "id": str(r.id),
+                "order_no": r.order.order_no,
+                "provider_refund_id": r.provider_refund_id,
+                "amount_paise": r.amount_paise,
+                "reason": r.reason,
+                "status": r.status,
+                "created_at": r.created_at.isoformat(),
+            }
+            for r in Refund.objects.select_related("order").order_by("-created_at")[:40]
+        ]
+        webhooks = [
+            {
+                "id": str(w.id),
+                "provider": w.provider,
+                "event_id": w.event_id,
+                "event_type": w.event_type,
+                "processed_at": w.processed_at.isoformat() if w.processed_at else None,
+                "created_at": w.created_at.isoformat(),
+            }
+            for w in WebhookEvent.objects.order_by("-created_at")[:40]
+        ]
+        return Response(
+            {
+                "payments": payments,
+                "refunds": refunds,
+                "webhooks": webhooks,
+            }
         )

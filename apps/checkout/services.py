@@ -4,6 +4,7 @@ from django.conf import settings
 from django.db import transaction
 
 from apps.catalog.models import Pincode, Product, ProductVariant
+from apps.customers.settings_store import get_runtime_store_config
 from apps.inventory.selectors import get_available_qty
 from apps.inventory.services import reserve_stock_for_order
 from apps.orders.models import Order, OrderEvent, OrderItem
@@ -93,6 +94,7 @@ def create_checkout(*, cart, user, data: dict, idempotency_key: str | None) -> d
         )
         if existing_order:
             existing_payment = existing_order.payments.first()
+            ttl_min = get_runtime_store_config()["reservation_ttl_minutes"]
             return {
                 "order_no": existing_order.order_no,
                 "razorpay_order_id": existing_payment.provider_order_id if existing_payment else "",
@@ -100,7 +102,7 @@ def create_checkout(*, cart, user, data: dict, idempotency_key: str | None) -> d
                 "amount_paise": existing_order.total_paise,
                 "currency": "INR",
                 "reservation_expires_at": (
-                    utc_now() + timedelta(minutes=settings.RESERVATION_TTL_MINUTES)
+                    utc_now() + timedelta(minutes=ttl_min)
                 ).isoformat(),
                 "is_mock_mode": is_mock_razorpay(),
                 "prefill": {
@@ -173,6 +175,7 @@ def create_checkout(*, cart, user, data: dict, idempotency_key: str | None) -> d
             message=f"Cart total changed on server (now ₹{total / 100:.2f}). Please review and retry.",
         )
 
+    cfg = get_runtime_store_config()
     order = Order.objects.create(
         order_no=generate_order_no(),
         user=user if (user and getattr(user, "is_authenticated", False)) else None,
@@ -188,9 +191,9 @@ def create_checkout(*, cart, user, data: dict, idempotency_key: str | None) -> d
         total_paise=total,
         shipping_address=shipping_address,
         place_of_supply_state=place_of_supply,
-        seller_state_code=settings.SELLER_STATE_CODE,
-        seller_gstin=settings.SELLER_GSTIN,
-        seller_fssai=settings.SELLER_FSSAI,
+        seller_state_code=cfg["seller_state_code"],
+        seller_gstin=cfg["seller_gstin"],
+        seller_fssai=cfg["seller_fssai"],
         customer_note=data.get("customer_note"),
         idempotency_key=idempotency_key,
     )

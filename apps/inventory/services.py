@@ -1,10 +1,10 @@
 from datetime import timedelta
 
-from django.conf import settings
 from django.db import transaction
 
 from apps.authorization.services import record_audit
 from apps.catalog.models import ProductVariant
+from apps.customers.settings_store import get_runtime_store_config
 from apps.inventory.models import StockMovement, StockReservation
 from apps.inventory.selectors import get_available_qty
 from shared.exceptions import DomainError
@@ -70,7 +70,7 @@ def adjust_stock(
 
 
 def reserve_stock_for_order(*, order_id, cart_items) -> timedelta:
-    ttl_minutes = settings.RESERVATION_TTL_MINUTES
+    ttl_minutes = get_runtime_store_config()["reservation_ttl_minutes"]
     expires_at = utc_now() + timedelta(minutes=ttl_minutes)
     for item in cart_items:
         variant = ProductVariant.objects.select_for_update().get(id=item.variant_id)

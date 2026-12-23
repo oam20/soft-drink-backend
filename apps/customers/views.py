@@ -2,10 +2,15 @@ from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.authorization.policies import require_permission
 from apps.customauth.policies import require_authenticated
 from apps.customauth.services import serialize_user
 from apps.customers.selectors import list_addresses
-from apps.customers.serializers import AddressInputSerializer, ProfileUpdateSerializer
+from apps.customers.serializers import (
+    AddressInputSerializer,
+    AdminStoreSettingsSerializer,
+    ProfileUpdateSerializer,
+)
 from apps.customers.services import (
     anonymize_user,
     create_address,
@@ -13,8 +18,12 @@ from apps.customers.services import (
     update_address,
     update_profile,
 )
+from apps.customers.settings_store import (
+    get_runtime_store_config,
+    update_runtime_store_config,
+)
 from shared.authentication import CsrfProtectedMixin
-from shared.security import clear_session_cookie
+from shared.security import clear_session_cookie, get_client_ip
 
 
 class MeView(CsrfProtectedMixin, APIView):
@@ -64,3 +73,24 @@ class AddressDetailView(CsrfProtectedMixin, APIView):
         user = require_authenticated(request.user)
         delete_address(user=user, address_id=address_id)
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class AdminStoreSettingsView(CsrfProtectedMixin, APIView):
+    def get(self, request):
+        require_permission(request.user, "settings:write")
+        return Response(get_runtime_store_config())
+
+    def patch(self, request):
+        actor = require_permission(request.user, "settings:write")
+        serializer = AdminStoreSettingsSerializer(data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        return Response(
+            update_runtime_store_config(
+                data=serializer.validated_data,
+                actor=actor,
+                ip=get_client_ip(request),
+            )
+        )
+
+    def put(self, request):
+        return self.patch(request)

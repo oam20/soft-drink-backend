@@ -64,7 +64,7 @@ def test_policy_based_authz_capabilities_and_fail_closed_rbac(api_client):
     _login(api_client, csrf, "admin@zuko.example", "AdminZuko#2026!")
     admin_caps = api_client.get("/api/v1/authz/capabilities").json()
     assert admin_caps["role"] == "admin"
-    assert len(admin_caps["navigation"]) == 8
+    assert len(admin_caps["navigation"]) == 10
     assert "users" in [item["id"] for item in admin_caps["navigation"]]
 
 
@@ -393,6 +393,47 @@ def test_admin_pincodes_crud(api_client):
         HTTP_X_CSRF_TOKEN=csrf,
     )
     assert deleted.status_code == 204
+
+
+def test_admin_settings_payment_logs_and_ops_capabilities(api_client):
+    csrf = _csrf(api_client)
+    _login(api_client, csrf, "admin@zuko.example", "AdminZuko#2026!")
+
+    cfg = api_client.get("/api/v1/admin/settings")
+    assert cfg.status_code == 200
+    assert cfg.json()["shipping_free_over_paise"] == 49900
+
+    # Updating free-shipping threshold dynamically updates cart pricing
+    updated = api_client.patch(
+        "/api/v1/admin/settings",
+        {"shipping_flat_fee_paise": 2500, "shipping_free_over_paise": 20000},
+        format="json",
+        HTTP_X_CSRF_TOKEN=csrf,
+    )
+    assert updated.status_code == 200
+    assert updated.json()["shipping_flat_fee_paise"] == 2500
+
+    cart = api_client.post(
+        "/api/v1/cart/items",
+        {"sku": "ZUK-LEM-300-01", "qty": 2},
+        format="json",
+        HTTP_X_CSRF_TOKEN=csrf,
+    )
+    assert cart.status_code == 200
+    assert cart.json()["summary"]["subtotal_paise"] == 24000
+    assert cart.json()["summary"]["shipping_paise"] == 0
+
+    pay_logs = api_client.get("/api/v1/admin/payments/logs")
+    assert pay_logs.status_code == 200
+    assert "payments" in pay_logs.json()
+
+    email_logs = api_client.get("/api/v1/admin/notifications/logs")
+    assert email_logs.status_code == 200
+
+    # ops_staff cannot access settings or logs
+    _login(api_client, csrf, "ops@zuko.example", "OpsZuko#2026!")
+    assert api_client.get("/api/v1/admin/settings").status_code == 403
+    assert api_client.get("/api/v1/admin/payments/logs").status_code == 403
 
 
 def test_asgi_websocket_order_tracking_consumer(transactional_db):
