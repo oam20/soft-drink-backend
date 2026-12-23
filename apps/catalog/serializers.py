@@ -75,3 +75,43 @@ class ContactMessageInputSerializer(serializers.Serializer):
 
 class ContactStatusUpdateSerializer(serializers.Serializer):
     status = serializers.ChoiceField(choices=["new", "in_progress", "closed"])
+
+
+class TopicRouteInputSerializer(serializers.Serializer):
+    topic = serializers.ChoiceField(
+        choices=["general", "order_support", "partnerships", "press", "careers"]
+    )
+    recipient_email = serializers.EmailField()
+    is_active = serializers.BooleanField(default=True)
+
+
+class PincodeCreateSerializer(serializers.Serializer):
+    pincode = serializers.RegexField(r"^[1-9][0-9]{5}$")
+    city = serializers.CharField(min_length=2, max_length=100)
+    district = serializers.CharField(max_length=100, required=False, allow_null=True, allow_blank=True)
+    state = serializers.CharField(min_length=2, max_length=100)
+    state_code = serializers.RegexField(r"^[0-9]{2}$")
+    is_serviceable = serializers.BooleanField(default=True)
+    delivery_days_min = serializers.IntegerField(min_value=1, max_value=30, required=False, allow_null=True)
+    delivery_days_max = serializers.IntegerField(min_value=1, max_value=30, required=False, allow_null=True)
+    shipping_zone = serializers.CharField(max_length=60, required=False, allow_null=True, allow_blank=True)
+
+    def validate(self, attrs):
+        dmin = attrs.get("delivery_days_min")
+        dmax = attrs.get("delivery_days_max")
+        if dmin is not None and dmax is not None and dmax < dmin:
+            raise serializers.ValidationError(
+                {"delivery_days_max": "Max delivery days must be >= min delivery days."}
+            )
+        return attrs
+
+
+class PincodeUpdateSerializer(serializers.Serializer):
+    city = serializers.CharField(min_length=2, max_length=100, required=False)
+    district = serializers.CharField(max_length=100, required=False, allow_null=True, allow_blank=True)
+    state = serializers.CharField(min_length=2, max_length=100, required=False)
+    state_code = serializers.RegexField(r"^[0-9]{2}$", required=False)
+    is_serviceable = serializers.BooleanField(required=False)
+    delivery_days_min = serializers.IntegerField(min_value=1, max_value=30, required=False, allow_null=True)
+    delivery_days_max = serializers.IntegerField(min_value=1, max_value=30, required=False, allow_null=True)
+    shipping_zone = serializers.CharField(max_length=60, required=False, allow_null=True, allow_blank=True)

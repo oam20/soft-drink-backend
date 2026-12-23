@@ -8,32 +8,44 @@ from apps.catalog.policies import (
     can_view_admin_catalog,
     require_catalog_write,
     require_contact_manage,
+    require_pincodes_write,
 )
 from apps.catalog.selectors import (
     check_pincode,
     get_product_by_slug,
     list_contact_messages,
+    list_pincodes,
     list_products,
+    list_topic_routes,
 )
 from apps.catalog.serializers import (
     ContactMessageInputSerializer,
     ContactStatusUpdateSerializer,
+    PincodeCreateSerializer,
+    PincodeUpdateSerializer,
     ProductInputSerializer,
+    TopicRouteInputSerializer,
     VariantInputSerializer,
     VariantUpdateSerializer,
 )
 from apps.catalog.services import (
+    DEFAULT_TOPIC_ROUTES,
     archive_product,
     attach_product_image,
     create_contact_message,
+    create_pincode,
     create_product,
     create_variant,
+    delete_contact_message,
+    delete_pincode,
     delete_product,
     delete_product_media,
     delete_variant,
     update_contact_status,
+    update_pincode,
     update_product,
     update_variant,
+    upsert_topic_route,
 )
 from shared.authentication import CsrfProtectedMixin
 from shared.exceptions import DomainError
@@ -108,18 +120,102 @@ class ContactSubmitView(CsrfProtectedMixin, APIView):
 class AdminContactListView(APIView):
     def get(self, request):
         require_contact_manage(request.user)
-        status_filter = request.query_params.get("status")
-        return Response(list_contact_messages(status=status_filter))
+        status_filter = request.query_params.get("status") or None
+        topic_filter = request.query_params.get("topic") or None
+        q = request.query_params.get("q") or None
+        return Response(
+            list_contact_messages(status=status_filter, topic=topic_filter, q=q)
+        )
 
 
 class AdminContactDetailView(CsrfProtectedMixin, APIView):
     def patch(self, request, message_id):
-        require_contact_manage(request.user)
+        actor = require_contact_manage(request.user)
         serializer = ContactStatusUpdateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         return Response(
-            update_contact_status(message_id=message_id, status=serializer.validated_data["status"])
+            update_contact_status(
+                message_id=message_id,
+                status=serializer.validated_data["status"],
+                actor=actor,
+                ip=get_client_ip(request),
+            )
         )
+
+    def delete(self, request, message_id):
+        actor = require_contact_manage(request.user)
+        delete_contact_message(
+            message_id=message_id,
+            actor=actor,
+            ip=get_client_ip(request),
+        )
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class AdminTopicRoutesView(CsrfProtectedMixin, APIView):
+    def get(self, request):
+        require_contact_manage(request.user)
+        return Response(list_topic_routes(default_routes=DEFAULT_TOPIC_ROUTES))
+
+    def put(self, request):
+        actor = require_contact_manage(request.user)
+        serializer = TopicRouteInputSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        return Response(
+            upsert_topic_route(
+                data=serializer.validated_data,
+                actor=actor,
+                ip=get_client_ip(request),
+            )
+        )
+
+
+class AdminPincodeListCreateView(CsrfProtectedMixin, APIView):
+    def get(self, request):
+        require_pincodes_write(request.user)
+        q = request.query_params.get("q") or None
+        svc_raw = request.query_params.get("is_serviceable")
+        is_serviceable = None
+        if svc_raw is not None and svc_raw != "":
+            is_serviceable = svc_raw.strip().lower() in {"1", "true", "yes"}
+        return Response(list_pincodes(q=q, is_serviceable=is_serviceable))
+
+    def post(self, request):
+        actor = require_pincodes_write(request.user)
+        serializer = PincodeCreateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        return Response(
+            create_pincode(
+                data=serializer.validated_data,
+                actor=actor,
+                ip=get_client_ip(request),
+            ),
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class AdminPincodeDetailView(CsrfProtectedMixin, APIView):
+    def patch(self, request, pincode: str):
+        actor = require_pincodes_write(request.user)
+        serializer = PincodeUpdateSerializer(data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        return Response(
+            update_pincode(
+                pincode=pincode,
+                data=serializer.validated_data,
+                actor=actor,
+                ip=get_client_ip(request),
+            )
+        )
+
+    def delete(self, request, pincode: str):
+        actor = require_pincodes_write(request.user)
+        delete_pincode(
+            pincode=pincode,
+            actor=actor,
+            ip=get_client_ip(request),
+        )
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 # ---------- Admin Catalog Views ----------

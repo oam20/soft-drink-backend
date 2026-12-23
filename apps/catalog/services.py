@@ -5,12 +5,14 @@ from apps.authorization.services import record_audit
 from apps.catalog.models import (
     ContactMessage,
     Media,
+    Pincode,
     Product,
     ProductVariant,
     TopicRoute,
 )
 from apps.catalog.selectors import (
     serialize_contact_message,
+    serialize_pincode,
     serialize_product,
     serialize_variant,
 )
@@ -25,11 +27,11 @@ from shared.storage import (
 )
 
 DEFAULT_TOPIC_ROUTES = {
-    "general": "support@example.com",
-    "order_support": "support@example.com",
-    "partnerships": "partnerships@example.com",
-    "press": "press@example.com",
-    "careers": "careers@example.com",
+    "general": "hello@zukobeverages.example",
+    "order_support": "support@zukobeverages.example",
+    "partnerships": "partnerships@zukobeverages.example",
+    "press": "press@zukobeverages.example",
+    "careers": "careers@zukobeverages.example",
 }
 
 
@@ -415,10 +417,182 @@ def create_contact_message(*, data: dict, source_ip: str | None) -> dict:
     return serialize_contact_message(message)
 
 
-def update_contact_status(*, message_id, status: str) -> dict:
+@transaction.atomic
+def update_contact_status(*, message_id, status: str, actor=None, ip: str | None = None) -> dict:
     message = ContactMessage.objects.filter(id=message_id).first()
     if not message:
         raise DomainError(status_code=404, code="NOT_FOUND", message="Contact message not found.")
+    before = {"status": message.status}
     message.status = status
     message.save(update_fields=["status", "updated_at"])
+    if actor is not None:
+        record_audit(
+            actor=actor,
+            action="contact.status.update",
+            entity_type="contact_message",
+            entity_id=str(message.id),
+            before=before,
+            after={"status": status},
+            ip=ip,
+        )
     return serialize_contact_message(message)
+
+
+@transaction.atomic
+def delete_contact_message(*, message_id, actor, ip: str | None = None) -> None:
+    message = ContactMessage.objects.filter(id=message_id).first()
+    if not message:
+        raise DomainError(status_code=404, code="NOT_FOUND", message="Contact message not found.")
+    before = {"email": message.email, "topic": message.topic, "status": message.status}
+    entity_id = str(message.id)
+    message.delete()
+    record_audit(
+        actor=actor,
+        action="contact.delete",
+        entity_type="contact_message",
+        entity_id=entity_id,
+        before=before,
+        after=None,
+        ip=ip,
+    )
+
+
+@transaction.atomic
+def upsert_topic_route(*, data: dict, actor, ip: str | None = None) -> dict:
+    topic = data["topic"]
+    existing = TopicRoute.objects.filter(topic=topic).first()
+    before = (
+        {"recipient_email": existing.recipient_email, "is_active": existing.is_active}
+        if existing
+        else None
+    )
+    route, _ = TopicRoute.objects.update_or_create(
+        topic=topic,
+        defaults={
+            "recipient_email": data["recipient_email"].strip().lower(),
+            "is_active": bool(data.get("is_active", True)),
+        },
+    )
+    record_audit(
+        actor=actor,
+        action="contact.topic_route.upsert",
+        entity_type="topic_route",
+        entity_id=route.topic,
+        before=before,
+        after={"recipient_email": route.recipient_email, "is_active": route.is_active},
+        ip=ip,
+    )
+    return {
+        "topic": route.topic,
+        "recipient_email": route.recipient_email,
+        "is_active": route.is_active,
+        "is_custom": True,
+    }
+
+
+@transaction.atomic
+def create_pincode(*, data: dict, actor, ip: str | None = None) -> dict:
+    code = data["pincode"].strip()
+    if Pincode.objects.filter(pincode=code).exists():
+        raise DomainError(
+            status_code=409,
+            code="DUPLICATE_PINCODE",
+            message=f"PIN code {code} already exists.",
+            fields={"pincode": ["PIN code already exists."]},
+        )
+    row = Pincode.objects.create(
+        pincode=code,
+        city=data["city"].strip(),
+        district=(data.get("district") or "").strip() or None,
+        state=data["state"].strip(),
+        state_code=data["state_code"].strip(),
+        is_serviceable=bool(data.get("is_serviceable", True)),
+        delivery_days_min=data.get("delivery_days_min"),
+        delivery_days_max=data.get("delivery_days_max"),
+        shipping_zone=(data.get("shipping_zone") or "").strip() or None,
+    )
+    record_audit(
+        actor=actor,
+        action="pincode.create",
+        entity_type="pincode",
+        entity_id=row.pincode,
+        before=None,
+        after={"city": row.city, "state": row.state, "is_serviceable": row.is_serviceable},
+        ip=ip,
+    )
+    return serialize_pincode(row)
+
+
+@transaction.atomic
+def update_pincode(*, pincode: str, data: dict, actor, ip: str | None = None) -> dict:
+    row = Pincode.objects.filter(pincode=pincode).first()
+    if not row:
+        raise DomainError(status_code=404, code="NOT_FOUND", message=f"PIN code {pincode} not found.")
+
+    before = {
+        "city": row.city,
+        "state": row.state,
+        "is_serviceable": row.is_serviceable,
+        "delivery_days_min": row.delivery_days_min,
+        "delivery_days_max": row.delivery_days_max,
+    }
+    for field in ("city", "state", "state_code"):
+        if field in data:
+            setattr(row, field, data[field].strip())
+    for field in ("district", "shipping_zone"):
+        if field in data:
+            setattr(row, field, (data.get(field) or "").strip() or None)
+    if "is_serviceable" in data:
+        row.is_serviceable = bool(data["is_serviceable"])
+    if "delivery_days_min" in data:
+        row.delivery_days_min = data["delivery_days_min"]
+    if "delivery_days_max" in data:
+        row.delivery_days_max = data["delivery_days_max"]
+
+    if (
+        row.delivery_days_min is not None
+        and row.delivery_days_max is not None
+        and row.delivery_days_max < row.delivery_days_min
+    ):
+        raise DomainError(
+            status_code=400,
+            code="INVALID_DELIVERY_WINDOW",
+            message="Max delivery days must be >= min delivery days.",
+            fields={"delivery_days_max": ["Max delivery days must be >= min delivery days."]},
+        )
+
+    row.save()
+    record_audit(
+        actor=actor,
+        action="pincode.update",
+        entity_type="pincode",
+        entity_id=row.pincode,
+        before=before,
+        after={
+            "city": row.city,
+            "state": row.state,
+            "is_serviceable": row.is_serviceable,
+            "delivery_days_min": row.delivery_days_min,
+            "delivery_days_max": row.delivery_days_max,
+        },
+        ip=ip,
+    )
+    return serialize_pincode(row)
+
+
+@transaction.atomic
+def delete_pincode(*, pincode: str, actor, ip: str | None = None) -> None:
+    row = Pincode.objects.filter(pincode=pincode).first()
+    if not row:
+        raise DomainError(status_code=404, code="NOT_FOUND", message=f"PIN code {pincode} not found.")
+    before = {"city": row.city, "state": row.state, "is_serviceable": row.is_serviceable}
+    row.delete()
+    record_audit(
+        actor=actor,
+        action="pincode.delete",
+        entity_type="pincode",
+        entity_id=pincode,
+        before=before,
+        after=None,
+        ip=ip,
+    )

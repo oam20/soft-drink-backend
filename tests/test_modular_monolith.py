@@ -64,7 +64,7 @@ def test_policy_based_authz_capabilities_and_fail_closed_rbac(api_client):
     _login(api_client, csrf, "admin@zuko.example", "AdminZuko#2026!")
     admin_caps = api_client.get("/api/v1/authz/capabilities").json()
     assert admin_caps["role"] == "admin"
-    assert len(admin_caps["navigation"]) == 6
+    assert len(admin_caps["navigation"]) == 8
     assert "users" in [item["id"] for item in admin_caps["navigation"]]
 
 
@@ -311,6 +311,88 @@ def test_contact_notifications(api_client):
     )
     assert contact.status_code == 201
     assert contact.json()["status"] == "new"
+    msg_id = contact.json()["id"]
+
+    _login(api_client, csrf, "admin@zuko.example", "AdminZuko#2026!")
+
+    msgs = api_client.get("/api/v1/admin/contact/messages?topic=order_support")
+    assert msgs.status_code == 200
+    assert any(m["id"] == msg_id for m in msgs.json())
+
+    patched_msg = api_client.patch(
+        f"/api/v1/admin/contact/messages/{msg_id}",
+        {"status": "in_progress"},
+        format="json",
+        HTTP_X_CSRF_TOKEN=csrf,
+    )
+    assert patched_msg.status_code == 200
+    assert patched_msg.json()["status"] == "in_progress"
+
+    topics = api_client.get("/api/v1/admin/contact/topics")
+    assert topics.status_code == 200
+    assert len(topics.json()) == 5
+
+    upserted_topic = api_client.put(
+        "/api/v1/admin/contact/topics",
+        {
+            "topic": "order_support",
+            "recipient_email": "care@zukobeverages.example",
+            "is_active": True,
+        },
+        format="json",
+        HTTP_X_CSRF_TOKEN=csrf,
+    )
+    assert upserted_topic.status_code == 200
+    assert upserted_topic.json()["recipient_email"] == "care@zukobeverages.example"
+
+    del_msg = api_client.delete(
+        f"/api/v1/admin/contact/messages/{msg_id}",
+        HTTP_X_CSRF_TOKEN=csrf,
+    )
+    assert del_msg.status_code == 204
+
+
+def test_admin_pincodes_crud(api_client):
+    csrf = _csrf(api_client)
+    _login(api_client, csrf, "admin@zuko.example", "AdminZuko#2026!")
+
+    listed = api_client.get("/api/v1/admin/pincodes")
+    assert listed.status_code == 200
+    assert len(listed.json()) >= 14
+
+    created = api_client.post(
+        "/api/v1/admin/pincodes",
+        {
+            "pincode": "411004",
+            "city": "Pune",
+            "district": "Pune",
+            "state": "Maharashtra",
+            "state_code": "27",
+            "is_serviceable": True,
+            "delivery_days_min": 1,
+            "delivery_days_max": 3,
+            "shipping_zone": "west-metro",
+        },
+        format="json",
+        HTTP_X_CSRF_TOKEN=csrf,
+    )
+    assert created.status_code == 201
+
+    patched = api_client.patch(
+        "/api/v1/admin/pincodes/411004",
+        {"is_serviceable": False, "delivery_days_max": 4},
+        format="json",
+        HTTP_X_CSRF_TOKEN=csrf,
+    )
+    assert patched.status_code == 200
+    assert patched.json()["is_serviceable"] is False
+    assert patched.json()["delivery_days_max"] == 4
+
+    deleted = api_client.delete(
+        "/api/v1/admin/pincodes/411004",
+        HTTP_X_CSRF_TOKEN=csrf,
+    )
+    assert deleted.status_code == 204
 
 
 def test_asgi_websocket_order_tracking_consumer(transactional_db):

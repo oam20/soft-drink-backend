@@ -11,3 +11,7 @@ def require_catalog_write(user):
 
 def require_contact_manage(user):
     return require_permission(user, "contact:manage")
+
+
+def require_pincodes_write(user):
+    return require_permission(user, "pincodes:write")

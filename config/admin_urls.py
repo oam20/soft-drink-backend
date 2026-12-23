@@ -1,9 +1,14 @@
 from apps.authorization.views import AdminAuditListView, AdminDashboardSummaryView
 from apps.catalog.views import (
+    AdminContactDetailView,
+    AdminContactListView,
+    AdminPincodeDetailView,
+    AdminPincodeListCreateView,
     AdminProductDetailView,
     AdminProductListCreateView,
     AdminProductMediaDeleteView,
     AdminProductMediaUploadView,
+    AdminTopicRoutesView,
     AdminVariantCreateView,
     AdminVariantUpdateView,
 )
@@ -64,6 +69,15 @@ urlpatterns = [
         name="admin-user-revoke-sessions",
     ),
     flex_path("audit", AdminAuditListView.as_view(), name="admin-audit"),
+    flex_path("contact/messages", AdminContactListView.as_view(), name="admin-contact-messages"),
+    flex_path(
+        "contact/messages/<uuid:message_id>",
+        AdminContactDetailView.as_view(),
+        name="admin-contact-message-detail",
+    ),
+    flex_path("contact/topics", AdminTopicRoutesView.as_view(), name="admin-contact-topics"),
+    flex_path("pincodes", AdminPincodeListCreateView.as_view(), name="admin-pincodes"),
+    flex_path("pincodes/<str:pincode>", AdminPincodeDetailView.as_view(), name="admin-pincode-detail"),
     flex_path("orders", AdminOrderListView.as_view(), name="admin-orders"),
     flex_path("orders/<str:order_no>", AdminOrderDetailView.as_view(), name="admin-order-detail"),
     flex_path(
