@@ -7,7 +7,8 @@ from django.db import transaction
 from apps.catalog.models import Media, Pincode, Product, ProductVariant
 from apps.customauth.models import User
 from apps.customers.models import StoreSetting
-from apps.inventory.models import StockMovement
+from apps.inventory.models import StockMovement, StockReservation
+from apps.orders.models import OrderItem
 from shared.security import utc_now
 
 
@@ -67,131 +68,108 @@ def seed_database() -> None:
                 is_active=True,
             )
 
-    # 3. Seed Launch Products & Variants
+    # 3. Remove or archive legacy pre-ZUKO products, then seed the two ZUKO products
+    for legacy in Product.objects.filter(slug__in=["citrus-spark", "botanical-cola"]):
+        has_orders = OrderItem.objects.filter(variant__product=legacy).exists()
+        has_reservations = StockReservation.objects.filter(variant__product=legacy).exists()
+        if not has_orders and not has_reservations:
+            StockMovement.objects.filter(variant__product=legacy).delete()
+            legacy.delete()
+        else:
+            legacy.status = Product.STATUS_ARCHIVED
+            legacy.save(update_fields=["status"])
+            legacy.variants.update(is_active=False)
+
     catalog_seed = [
         {
-            "slug": "citrus-spark",
-            "name": "Citrus Spark",
-            "tagline": "Nagpur Mandarin & Yuzu Fizz",
+            "slug": "zuko-lemon-ginger",
+            "name": "ZUKO Lemon & Ginger",
+            "tagline": "Bright Lemon, Earthy Ginger & Dietary Fiber",
             "description": (
-                "Bright, aromatic Nagpur mandarin layered with crisp yuzu zest and "
-                "refreshing micro-fine carbonation."
+                "A refreshing blend of bright lemon and warm ginger with added "
+                "dietary fiber, bottled in tall transparent glass."
             ),
             "ingredients": (
-                "Carbonated Water, Cane Sugar, Mandarin Juice Concentrate (4.5%), "
-                "Natural Citrus & Yuzu Extracts, Citric Acid, Ascorbic Acid."
+                "Carbonated Water, Lemon Juice Concentrate, Natural Ginger Extract, "
+                "Soluble Dietary Fiber, Cane Sugar, Natural Botanical Flavours."
             ),
-            "nutrition": {"energy": "36 kcal", "carbs": "8.8 g", "sugars": "8.5 g", "sodium": "12 mg"},
+            "nutrition": {
+                "energy": "28 kcal",
+                "carbs": "6.4 g",
+                "sugars": "5.2 g",
+                "sodium": "10 mg",
+                "fiber": "5.0 g",
+            },
             "hsn_code": "22021010",
             "gst_rate_bps": 1800,
-            "theme_color": "#FF5A1F",
+            "theme_color": "#F4CE45",
             "sort_order": 1,
             "media": [
-                (f"{asset_base}/can-citrus.svg", "Citrus Spark 250 ml Slim Can"),
-                (f"{asset_base}/hero-citrus-shoot.jpg", "Citrus Spark Chilled Pour"),
-                (f"{asset_base}/vision-lifestyle.jpg", "Citrus Spark Lifestyle Serve"),
+                ("/images/zuko/our-drinks/image_1.png", "ZUKO Lemon & Ginger 300 ml Glass Bottle"),
+                ("/images/zuko/image_3.png", "Fresh Lemon Slices & Ginger Root"),
+                ("/images/zuko/image_5.png", "Morning Refreshment with ZUKO Lemon & Ginger"),
             ],
             "variants": [
                 {
-                    "sku": "SOL-CIT-250-01",
-                    "label": "250 ml Slim Can",
-                    "size_ml": 250,
+                    "sku": "ZUK-LEM-300-01",
+                    "label": "300 ml Glass Bottle",
+                    "size_ml": 300,
                     "pack_qty": 1,
-                    "mrp_paise": 6000,
-                    "price_paise": 5500,
-                    "stock_on_hand": 140,
+                    "mrp_paise": 14000,
+                    "price_paise": 12000,
+                    "stock_on_hand": 1200,
                     "low_stock_threshold": 10,
-                    "weight_g": 275,
+                    "weight_g": 540,
                     "sort_order": 1,
-                },
-                {
-                    "sku": "SOL-CIT-250-06",
-                    "label": "6 × 250 ml Chill Pack",
-                    "size_ml": 250,
-                    "pack_qty": 6,
-                    "mrp_paise": 36000,
-                    "price_paise": 31500,
-                    "stock_on_hand": 48,
-                    "low_stock_threshold": 10,
-                    "weight_g": 1680,
-                    "sort_order": 2,
-                },
-                {
-                    "sku": "SOL-CIT-600-01",
-                    "label": "600 ml Glass Reserve Bottle",
-                    "size_ml": 600,
-                    "pack_qty": 1,
-                    "mrp_paise": 12000,
-                    "price_paise": 11000,
-                    "stock_on_hand": 8,
-                    "low_stock_threshold": 10,
-                    "weight_g": 920,
-                    "sort_order": 3,
                 },
             ],
         },
         {
-            "slug": "botanical-cola",
-            "name": "Botanical Cola",
-            "tagline": "Spiced Cardamom & Cola Nut",
+            "slug": "zuko-cranberry",
+            "name": "ZUKO Cranberry",
+            "tagline": "Vibrant Cranberry & Added Dietary Fiber",
             "description": (
-                "Rich caramel warmth balanced with green cardamom, star anise, "
-                "roasted chicory, and tangy Indian tamarind extract."
+                "A vibrant cranberry flavour for a deliciously fruity everyday "
+                "refreshment with added dietary fiber, bottled in tall transparent glass."
             ),
             "ingredients": (
-                "Carbonated Water, Cane Sugar, Caramel Colour (INS 150d), "
-                "Natural Botanical Extracts (Cola Nut, Cardamom, Tamarind), Phosphoric Acid."
+                "Carbonated Water, Cranberry Juice Concentrate, Soluble Dietary Fiber, "
+                "Cane Sugar, Natural Botanical Flavours."
             ),
-            "nutrition": {"energy": "38 kcal", "carbs": "9.2 g", "sugars": "9.0 g", "sodium": "14 mg"},
+            "nutrition": {
+                "energy": "30 kcal",
+                "carbs": "6.8 g",
+                "sugars": "5.6 g",
+                "sodium": "10 mg",
+                "fiber": "5.0 g",
+            },
             "hsn_code": "22021010",
             "gst_rate_bps": 1800,
-            "theme_color": "#C8102E",
+            "theme_color": "#F6DDE5",
             "sort_order": 2,
             "media": [
-                (f"{asset_base}/can-cola.svg", "Botanical Cola 250 ml Slim Can"),
-                (f"{asset_base}/hero-cola-shoot.jpg", "Botanical Cola Ice & Spices"),
-                (f"{asset_base}/vision-lifestyle.jpg", "Botanical Cola Table Serve"),
+                ("/images/zuko/our-drinks/image_2.png", "ZUKO Cranberry 300 ml Glass Bottle"),
+                ("/images/zuko/image_4.png", "Fresh Cranberry Clusters & Green Leaf Botanicals"),
+                ("/images/zuko/image_6.png", "Afternoon Break with ZUKO Cranberry"),
             ],
             "variants": [
                 {
-                    "sku": "SOL-COL-250-01",
-                    "label": "250 ml Slim Can",
-                    "size_ml": 250,
+                    "sku": "ZUK-CRN-300-01",
+                    "label": "300 ml Glass Bottle",
+                    "size_ml": 300,
                     "pack_qty": 1,
-                    "mrp_paise": 6000,
-                    "price_paise": 5500,
-                    "stock_on_hand": 95,
+                    "mrp_paise": 14000,
+                    "price_paise": 12000,
+                    "stock_on_hand": 1200,
                     "low_stock_threshold": 10,
-                    "weight_g": 275,
+                    "weight_g": 540,
                     "sort_order": 1,
-                },
-                {
-                    "sku": "SOL-COL-250-06",
-                    "label": "6 × 250 ml Chill Pack",
-                    "size_ml": 250,
-                    "pack_qty": 6,
-                    "mrp_paise": 36000,
-                    "price_paise": 31500,
-                    "stock_on_hand": 36,
-                    "low_stock_threshold": 10,
-                    "weight_g": 1680,
-                    "sort_order": 2,
-                },
-                {
-                    "sku": "SOL-COL-250-24",
-                    "label": "24 × 250 ml Party Case",
-                    "size_ml": 250,
-                    "pack_qty": 24,
-                    "mrp_paise": 144000,
-                    "price_paise": 118000,
-                    "stock_on_hand": 24,
-                    "low_stock_threshold": 10,
-                    "weight_g": 6650,
-                    "sort_order": 3,
                 },
             ],
         },
     ]
+
+    _ = asset_base
 
     for p_data in catalog_seed:
         product = Product.objects.filter(slug=p_data["slug"]).first()

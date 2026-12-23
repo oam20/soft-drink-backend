@@ -148,16 +148,16 @@ def test_catalog_compatibility_aliases_and_supabase_product_image_upload(api_cli
 def test_cart_merge_quote_checkout_webhook_invoice_and_celery_expiry(api_client):
     csrf = _csrf(api_client)
 
-    # Guest adds 1x Citrus Spark 6-pack (31500 paise -> below 49900 threshold -> +4900 shipping)
+    # Guest adds 3x ZUKO Lemon & Ginger (36000 paise -> below 49900 threshold -> +4900 shipping)
     add_res = api_client.post(
         "/api/v1/cart/items",
-        {"sku": "SOL-CIT-250-06", "qty": 1},
+        {"sku": "ZUK-LEM-300-01", "qty": 3},
         format="json",
         HTTP_X_CSRF_TOKEN=csrf,
     )
     assert add_res.status_code == 200
     assert add_res.json()["summary"]["shipping_paise"] == 4900
-    assert add_res.json()["summary"]["free_shipping_remaining_paise"] == 18400
+    assert add_res.json()["summary"]["free_shipping_remaining_paise"] == 13900
 
     # Login merges guest cart
     _login(api_client, csrf, "consumer@solara.example", "ConsumerSolara#2026!")
@@ -182,13 +182,13 @@ def test_cart_merge_quote_checkout_webhook_invoice_and_celery_expiry(api_client)
         HTTP_X_CSRF_TOKEN=csrf,
     )
     assert quote.status_code == 200
-    assert quote.json()["total_paise"] == 36400
+    assert quote.json()["total_paise"] == 40900
 
     # Idempotent checkout
     co_payload = {
         "contact": {"email": "consumer@solara.example", "phone": "9820044556"},
         "shipping_address": shipping_address,
-        "expected_total_paise": 36400,
+        "expected_total_paise": 40900,
     }
     c1 = api_client.post(
         "/api/v1/checkout",
