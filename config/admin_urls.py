@@ -7,8 +7,13 @@ from apps.catalog.views import (
     AdminVariantCreateView,
     AdminVariantUpdateView,
 )
+from apps.customauth.admin_views import (
+    AdminUserDetailView,
+    AdminUserListCreateView,
+    AdminUserRevokeSessionsView,
+)
 from apps.fulfillment.views import AdminShipmentCreateView
-from apps.inventory.views import AdminStockAdjustView
+from apps.inventory.views import AdminInventoryMovementsView, AdminStockAdjustView
 from apps.orders.views import (
     AdminOrderDetailView,
     AdminOrderListView,
@@ -45,6 +50,18 @@ urlpatterns = [
         "variants/<uuid:variant_id>/stock",
         AdminStockAdjustView.as_view(),
         name="admin-stock-adjust",
+    ),
+    flex_path(
+        "inventory/movements",
+        AdminInventoryMovementsView.as_view(),
+        name="admin-inventory-movements",
+    ),
+    flex_path("users", AdminUserListCreateView.as_view(), name="admin-users"),
+    flex_path("users/<uuid:user_id>", AdminUserDetailView.as_view(), name="admin-user-detail"),
+    flex_path(
+        "users/<uuid:user_id>/revoke-sessions",
+        AdminUserRevokeSessionsView.as_view(),
+        name="admin-user-revoke-sessions",
     ),
     flex_path("audit", AdminAuditListView.as_view(), name="admin-audit"),
     flex_path("orders", AdminOrderListView.as_view(), name="admin-orders"),

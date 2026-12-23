@@ -9,9 +9,5 @@ def require_catalog_write(user):
     return require_permission(user, "catalog:write")
 
 
-def require_stores_write(user):
-    return require_permission(user, "stores:write")
-
-
 def require_contact_manage(user):
     return require_permission(user, "contact:manage")

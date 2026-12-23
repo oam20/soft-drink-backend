@@ -27,7 +27,7 @@ ALLOWED_ORDER_TRANSITIONS: dict[str, set[str]] = {
 def generate_order_no() -> str:
     date_part = utc_now().strftime("%Y%m%d")
     suffix = secrets.token_hex(3).upper()
-    return f"SOL-{date_part}-{suffix}"
+    return f"ZUK-{date_part}-{suffix}"
 
 
 @transaction.atomic
@@ -77,7 +77,7 @@ def cancel_user_order(*, user, order_no: str, ip: str | None = None) -> dict:
         queue_email(
             to_email=order.guest_email,
             template="order_cancelled",
-            subject=f"SOLARA Order {order.order_no} Cancelled",
+            subject=f"ZUKO Order {order.order_no} Cancelled",
             payload={"order_no": order.order_no},
         )
     record_audit(

@@ -7,17 +7,17 @@ from apps.catalog.models import (
     Media,
     Product,
     ProductVariant,
-    Store,
     TopicRoute,
 )
 from apps.catalog.selectors import (
     serialize_contact_message,
     serialize_product,
-    serialize_store,
     serialize_variant,
 )
-from apps.inventory.models import StockMovement
+from apps.cart.models import CartItem
+from apps.inventory.models import StockMovement, StockReservation
 from apps.notifications.services import queue_contact_emails
+from apps.orders.models import OrderItem
 from shared.exceptions import DomainError
 from shared.storage import (
     delete_product_image_from_supabase,
@@ -79,6 +79,14 @@ def update_product(*, product_id, data: dict, actor, ip: str | None = None) -> d
         raise DomainError(status_code=404, code="NOT_FOUND", message="Product not found.")
 
     before = {"slug": product.slug, "name": product.name, "status": product.status}
+    if "slug" in data and data["slug"] != product.slug:
+        if Product.objects.filter(slug=data["slug"]).exclude(id=product.id).exists():
+            raise DomainError(
+                status_code=409,
+                code="DUPLICATE_SLUG",
+                message=f"A product with slug '{data['slug']}' already exists.",
+                fields={"slug": ["Product slug already exists."]},
+            )
     media_items = data.pop("media", [])
     for key, val in data.items():
         setattr(product, key, val)
@@ -123,6 +131,55 @@ def archive_product(*, product_id, actor, ip: str | None = None) -> None:
         entity_id=str(product.id),
         before=before,
         after={"status": Product.STATUS_ARCHIVED},
+        ip=ip,
+    )
+    invalidate_catalog_cache()
+
+
+@transaction.atomic
+def delete_product(*, product_id, actor, ip: str | None = None) -> None:
+    product = Product.objects.prefetch_related("media", "variants").filter(id=product_id).first()
+    if not product:
+        raise DomainError(status_code=404, code="NOT_FOUND", message="Product not found.")
+
+    if OrderItem.objects.filter(variant__product_id=product.id).exists():
+        raise DomainError(
+            status_code=409,
+            code="PRODUCT_HAS_ORDERS",
+            message="Products referenced in existing orders cannot be permanently deleted; archive instead.",
+        )
+
+    if StockReservation.objects.filter(
+        variant__product_id=product.id,
+        status__in=[StockReservation.STATUS_ACTIVE, StockReservation.STATUS_COMMITTED],
+    ).exists():
+        raise DomainError(
+            status_code=409,
+            code="PRODUCT_RESERVED",
+            message="Products with active checkout stock reservations cannot be deleted right now.",
+        )
+
+    variant_ids = [v.id for v in product.variants.all()]
+    media_urls = [m.url for m in product.media.all()]
+    before = {"slug": product.slug, "name": product.name}
+    entity_id = str(product.id)
+
+    if variant_ids:
+        CartItem.objects.filter(variant_id__in=variant_ids).delete()
+        StockReservation.objects.filter(variant_id__in=variant_ids).delete()
+        StockMovement.objects.filter(variant_id__in=variant_ids).delete()
+
+    product.delete()
+    for url in media_urls:
+        delete_product_image_from_supabase(url=url)
+
+    record_audit(
+        actor=actor,
+        action="product.delete",
+        entity_type="product",
+        entity_id=entity_id,
+        before=before,
+        after=None,
         ip=ip,
     )
     invalidate_catalog_cache()
@@ -263,9 +320,24 @@ def update_variant(*, variant_id, data: dict, actor, ip: str | None = None) -> d
         raise DomainError(status_code=404, code="NOT_FOUND", message="Variant not found.")
 
     before = {"sku": variant.sku, "price_paise": variant.price_paise, "is_active": variant.is_active}
+    if "sku" in data and data["sku"] != variant.sku:
+        if ProductVariant.objects.filter(sku=data["sku"]).exclude(id=variant.id).exists():
+            raise DomainError(
+                status_code=409,
+                code="DUPLICATE_SKU",
+                message=f"Variant with SKU '{data['sku']}' already exists.",
+                fields={"sku": ["SKU already exists."]},
+            )
     for key, val in data.items():
         if key != "stock_on_hand":
             setattr(variant, key, val)
+    if variant.price_paise > variant.mrp_paise:
+        raise DomainError(
+            status_code=400,
+            code="INVALID_PRICE",
+            message="Selling price cannot exceed MRP.",
+            fields={"price_paise": ["Selling price cannot exceed MRP."]},
+        )
     variant.save()
 
     record_audit(
@@ -281,27 +353,46 @@ def update_variant(*, variant_id, data: dict, actor, ip: str | None = None) -> d
     return serialize_variant(variant, include_admin_stock=True)
 
 
-def create_store(*, data: dict) -> dict:
-    store = Store.objects.create(**data)
-    return serialize_store(store)
+@transaction.atomic
+def delete_variant(*, variant_id, actor, ip: str | None = None) -> None:
+    variant = ProductVariant.objects.filter(id=variant_id).first()
+    if not variant:
+        raise DomainError(status_code=404, code="NOT_FOUND", message="Variant not found.")
 
+    if OrderItem.objects.filter(variant_id=variant.id).exists():
+        raise DomainError(
+            status_code=409,
+            code="VARIANT_IN_ORDERS",
+            message="This SKU appears in existing orders and cannot be deleted; mark it inactive instead.",
+        )
 
-def update_store(*, store_id, data: dict) -> dict:
-    store = Store.objects.filter(id=store_id).first()
-    if not store:
-        raise DomainError(status_code=404, code="NOT_FOUND", message="Store not found.")
-    for key, val in data.items():
-        setattr(store, key, val)
-    store.save()
-    return serialize_store(store)
+    if StockReservation.objects.filter(
+        variant_id=variant.id,
+        status__in=[StockReservation.STATUS_ACTIVE, StockReservation.STATUS_COMMITTED],
+    ).exists():
+        raise DomainError(
+            status_code=409,
+            code="VARIANT_RESERVED",
+            message="This SKU currently has active stock reservations; deactivate it instead.",
+        )
 
+    before = {"sku": variant.sku, "product_id": str(variant.product_id)}
+    entity_id = str(variant.id)
+    CartItem.objects.filter(variant_id=variant.id).delete()
+    StockReservation.objects.filter(variant_id=variant.id).delete()
+    StockMovement.objects.filter(variant_id=variant.id).delete()
+    variant.delete()
 
-def disable_store(*, store_id) -> None:
-    store = Store.objects.filter(id=store_id).first()
-    if not store:
-        raise DomainError(status_code=404, code="NOT_FOUND", message="Store not found.")
-    store.is_active = False
-    store.save(update_fields=["is_active"])
+    record_audit(
+        actor=actor,
+        action="variant.delete",
+        entity_type="product_variant",
+        entity_id=entity_id,
+        before=before,
+        after=None,
+        ip=ip,
+    )
+    invalidate_catalog_cache()
 
 
 @transaction.atomic

@@ -41,7 +41,7 @@ def admin_create_shipment(
         queue_email(
             to_email=order.guest_email,
             template="order_shipped",
-            subject=f"SOLARA Order {order.order_no} Dispatched",
+            subject=f"ZUKO Order {order.order_no} Dispatched",
             payload={"order_no": order.order_no, "carrier": shipment.carrier, "awb": shipment.awb},
         )
     record_audit(

@@ -1,7 +1,9 @@
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.authorization.policies import require_permission
 from apps.inventory.policies import require_inventory_adjust
+from apps.inventory.selectors import list_active_reservations, list_stock_movements
 from apps.inventory.serializers import StockAdjustmentSerializer
 from apps.inventory.services import adjust_stock
 from shared.authentication import CsrfProtectedMixin
@@ -23,4 +25,20 @@ class AdminStockAdjustView(CsrfProtectedMixin, APIView):
                 actor=actor,
                 ip=get_client_ip(request),
             )
+        )
+
+
+class AdminInventoryMovementsView(APIView):
+    def get(self, request):
+        require_permission(request.user, "inventory:read")
+        try:
+            limit = min(100, max(1, int(request.query_params.get("limit", "50"))))
+        except ValueError:
+            limit = 50
+        q = request.query_params.get("q")
+        return Response(
+            {
+                "movements": list_stock_movements(q=q, limit=limit),
+                "active_reservations": list_active_reservations(limit=limit),
+            }
         )

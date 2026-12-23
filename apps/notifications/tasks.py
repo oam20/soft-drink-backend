@@ -4,7 +4,7 @@ from celery import shared_task
 
 from apps.notifications.models import EmailLog
 
-logger = logging.getLogger("solara.notifications")
+logger = logging.getLogger("zuko.notifications")
 
 
 @shared_task(name="apps.notifications.tasks.dispatch_email_log_task")

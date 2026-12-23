@@ -14,7 +14,6 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
         "orders:transition",
         "fulfillment:write",
         "inventory:read",
-        "stores:write",
         "contact:manage",
     },
     User.ROLE_ADMIN: {
@@ -28,8 +27,9 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
         "orders:refund",
         "fulfillment:write",
         "audit:read",
-        "stores:write",
         "contact:manage",
+        "users:read",
+        "users:write",
     },
 }
 
@@ -96,6 +96,8 @@ def get_capabilities(user: User | None) -> dict:
         nav.append({"id": "inventory", "label": "Inventory"})
     if has_permission(user, "orders:read"):
         nav.append({"id": "orders", "label": "Orders"})
+    if has_permission(user, "users:read"):
+        nav.append({"id": "users", "label": "Users & Access"})
     if has_permission(user, "audit:read"):
         nav.append({"id": "audit", "label": "Audit Log"})
 

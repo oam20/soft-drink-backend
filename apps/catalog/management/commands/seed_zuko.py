@@ -14,7 +14,7 @@ from shared.security import utc_now
 
 @transaction.atomic
 def seed_database() -> None:
-    asset_base = settings.ASSET_BASE_URL.rstrip("/")
+    product_asset_base = settings.PRODUCT_ASSET_BASE_URL.rstrip("/")
 
     # 1. Store settings
     default_settings = [
@@ -34,22 +34,22 @@ def seed_database() -> None:
     # 2. Seed starter admin, ops_staff, and consumer accounts
     seed_users = [
         {
-            "email": "admin@solara.example",
-            "password": "AdminSolara#2026!",
-            "full_name": "SOLARA Operations Admin",
+            "email": "admin@zuko.example",
+            "password": "AdminZuko#2026!",
+            "full_name": "ZUKO Operations Admin",
             "phone": "9820011223",
             "role": User.ROLE_ADMIN,
         },
         {
-            "email": "ops@solara.example",
-            "password": "OpsSolara#2026!",
-            "full_name": "SOLARA Dispatch Operator",
+            "email": "ops@zuko.example",
+            "password": "OpsZuko#2026!",
+            "full_name": "ZUKO Dispatch Operator",
             "phone": "9820033445",
             "role": User.ROLE_OPS,
         },
         {
-            "email": "consumer@solara.example",
-            "password": "ConsumerSolara#2026!",
+            "email": "consumer@zuko.example",
+            "password": "ConsumerZuko#2026!",
             "full_name": "Aarav Mehta",
             "phone": "9820044556",
             "role": User.ROLE_CONSUMER,
@@ -105,9 +105,9 @@ def seed_database() -> None:
             "theme_color": "#F4CE45",
             "sort_order": 1,
             "media": [
-                ("/images/zuko/our-drinks/image_1.png", "ZUKO Lemon & Ginger 300 ml Glass Bottle"),
-                ("/images/zuko/image_3.png", "Fresh Lemon Slices & Ginger Root"),
-                ("/images/zuko/image_5.png", "Morning Refreshment with ZUKO Lemon & Ginger"),
+                (f"{product_asset_base}/zuko-lemon-ginger.png", "ZUKO Lemon & Ginger 300 ml Glass Bottle"),
+                (f"{product_asset_base}/zuko-lemon-ginger-2.png", "Fresh Lemon Slices & Ginger Root"),
+                (f"{product_asset_base}/zuko-lemon-ginger-3.png", "Morning Refreshment with ZUKO Lemon & Ginger"),
             ],
             "variants": [
                 {
@@ -148,9 +148,9 @@ def seed_database() -> None:
             "theme_color": "#F6DDE5",
             "sort_order": 2,
             "media": [
-                ("/images/zuko/our-drinks/image_2.png", "ZUKO Cranberry 300 ml Glass Bottle"),
-                ("/images/zuko/image_4.png", "Fresh Cranberry Clusters & Green Leaf Botanicals"),
-                ("/images/zuko/image_6.png", "Afternoon Break with ZUKO Cranberry"),
+                (f"{product_asset_base}/zuko-cranberry.png", "ZUKO Cranberry 300 ml Glass Bottle"),
+                (f"{product_asset_base}/zuko-cranberry-2.png", "Fresh Cranberry Clusters & Green Leaf Botanicals"),
+                (f"{product_asset_base}/zuko-cranberry-3.png", "Afternoon Break with ZUKO Cranberry"),
             ],
             "variants": [
                 {
@@ -168,8 +168,6 @@ def seed_database() -> None:
             ],
         },
     ]
-
-    _ = asset_base
 
     for p_data in catalog_seed:
         product = Product.objects.filter(slug=p_data["slug"]).first()
@@ -258,8 +256,8 @@ def seed_database() -> None:
 
 
 class Command(BaseCommand):
-    help = "Seed SOLARA catalog, starter accounts, store settings, and launch Indian pincodes."
+    help = "Seed ZUKO catalog, starter accounts, store settings, and launch Indian pincodes."
 
     def handle(self, *args, **options) -> None:
         seed_database()
-        self.stdout.write(self.style.SUCCESS("SOLARA Django seed completed successfully."))
+        self.stdout.write(self.style.SUCCESS("ZUKO Django seed completed successfully."))

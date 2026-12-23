@@ -60,7 +60,7 @@ def _parse_database(url: str) -> dict:
 
 
 APP_ENV = os.getenv("APP_ENV", "development").strip()
-APP_NAME = os.getenv("APP_NAME", "SOLARA Soft-Drink Platform API").strip()
+APP_NAME = os.getenv("APP_NAME", "ZUKO Soft-Drink Platform API").strip()
 API_PREFIX = os.getenv("API_PREFIX", "/api/v1").strip().strip("/")
 SECRET_KEY = os.getenv("SECRET_KEY", "dev-insecure-django-secret-change-in-production")
 DEBUG = APP_ENV != "production"
@@ -174,8 +174,8 @@ CORS_ALLOW_HEADERS = [
 ]
 
 SESSION_COOKIE_NAME = os.getenv("SESSION_COOKIE_NAME", "sid")
-CART_COOKIE_NAME = os.getenv("CART_COOKIE_NAME", "solara_cart")
-CSRF_COOKIE_NAME = os.getenv("CSRF_COOKIE_NAME", "solara_csrf")
+CART_COOKIE_NAME = os.getenv("CART_COOKIE_NAME", "zuko_cart")
+CSRF_COOKIE_NAME = os.getenv("CSRF_COOKIE_NAME", "zuko_csrf")
 COOKIE_SECURE = _env_bool("COOKIE_SECURE", False)
 COOKIE_SAMESITE = os.getenv("COOKIE_SAMESITE", "Lax").capitalize()
 COOKIE_DOMAIN = os.getenv("COOKIE_DOMAIN", "").strip() or None
@@ -201,7 +201,7 @@ else:
     CACHES = {
         "default": {
             "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
-            "LOCATION": "solara-local-cache",
+            "LOCATION": "zuko-local-cache",
         }
     }
     CHANNEL_LAYERS = {
@@ -238,13 +238,13 @@ REST_FRAMEWORK = {
 
 SPECTACULAR_SETTINGS = {
     "TITLE": APP_NAME,
-    "DESCRIPTION": "Modular Monolith REST API for SOLARA Soft-Drink Storefront & Operations.",
+    "DESCRIPTION": "Modular Monolith REST API for ZUKO Soft-Drink Storefront & Operations.",
     "VERSION": "1.0.0",
     "SERVE_INCLUDE_SCHEMA": False,
 }
 
 # Brand, Commerce, Supabase Storage & Razorpay
-BRAND_NAME = os.getenv("BRAND_NAME", "SOLARA")
+BRAND_NAME = os.getenv("BRAND_NAME", "ZUKO")
 ASSET_BASE_URL = os.getenv(
     "ASSET_BASE_URL",
     "https://ntezwobrqzxivwyrufof.supabase.co/storage/v1/object/public/brand",

@@ -95,13 +95,19 @@ def upload_product_image_to_supabase(
     service_key = settings.SUPABASE_SERVICE_ROLE_KEY.strip()
     supabase_url = settings.SUPABASE_URL.strip().rstrip("/")
     bucket = settings.SUPABASE_PRODUCTS_BUCKET.strip() or "products"
-    if not service_key or not supabase_url:
+    is_placeholder_key = (
+        not service_key
+        or service_key.startswith("your-")
+        or "placeholder" in service_key.lower()
+    )
+    if is_placeholder_key or not supabase_url:
         raise DomainError(
             status_code=503,
             code="STORAGE_NOT_CONFIGURED",
             message=(
-                "Set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in backend .env "
-                f"to upload product images to the '{bucket}' bucket."
+                "Supabase upload is not configured yet: replace SUPABASE_SERVICE_ROLE_KEY "
+                f"in soft-drink-backend/.env with your Supabase service_role key and restart Daphne "
+                f"to upload to the '{bucket}' bucket (or use 'Add Image URL' meanwhile)."
             ),
         )
 

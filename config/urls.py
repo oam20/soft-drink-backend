@@ -5,13 +5,10 @@ from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 from apps.catalog.views import (
     AdminContactDetailView,
     AdminContactListView,
-    AdminStoresListView,
     ContactSubmitView,
     PincodeLookupView,
     PublicProductDetailView,
     PublicProductListView,
-    StoreDetailView,
-    StoresListCreateView,
 )
 from apps.payments.views import RazorpayWebhookView
 from shared.urls import flex_path
@@ -41,9 +38,6 @@ api_v1_patterns = [
     flex_path("products", PublicProductListView.as_view(), name="compat-products"),
     flex_path("products/<str:slug>", PublicProductDetailView.as_view(), name="compat-product-detail"),
     flex_path("pincodes/<str:pincode>", PincodeLookupView.as_view(), name="compat-pincode"),
-    flex_path("stores", StoresListCreateView.as_view(), name="stores-list-create"),
-    flex_path("stores/admin/all", AdminStoresListView.as_view(), name="stores-admin-all"),
-    flex_path("stores/<uuid:store_id>", StoreDetailView.as_view(), name="stores-detail"),
     flex_path("contact", ContactSubmitView.as_view(), name="contact-submit"),
     flex_path("contact/admin/messages", AdminContactListView.as_view(), name="contact-admin-list"),
     flex_path(

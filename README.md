@@ -1,6 +1,6 @@
-# SOLARA Soft-Drink Platform API (Django + DRF Modular Monolith)
+# ZUKO Soft-Drink Platform API (Django + DRF Modular Monolith)
 
-Decoupled REST + ASGI WebSocket API backend for the SOLARA soft-drink storefront & operations platform (`oam20/soft-drink`).
+Decoupled REST + ASGI WebSocket API backend for the ZUKO soft-drink storefront & operations platform (`oam20/soft-drink`).
 
 ## Architecture
 - **Modular Monolith:** `config/` + `shared/` + isolated domain apps under `apps/`:
@@ -31,7 +31,7 @@ pip install -r requirements.txt
 
 # Apply migrations & seed launch catalog, starter accounts, and pincodes
 python manage.py migrate
-python manage.py seed_solara
+python manage.py seed_zuko
 
 # Start ASGI server (HTTP + WebSocket on port 8001)
 .venv/bin/uvicorn config.asgi:application --host 0.0.0.0 --port 8001 --reload

@@ -95,30 +95,6 @@ class Pincode(models.Model):
     shipping_zone = models.CharField(max_length=60, null=True, blank=True)
 
 
-class Store(models.Model):
-    TYPE_CHOICES = [
-        ("shop", "Shop"),
-        ("restaurant", "Restaurant"),
-        ("cafe", "Cafe"),
-        ("flagship", "Flagship"),
-    ]
-
-    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    name = models.CharField(max_length=160)
-    store_type = models.CharField(max_length=32, choices=TYPE_CHOICES, default="shop")
-    address = models.TextField()
-    city = models.CharField(max_length=100, db_index=True)
-    state = models.CharField(max_length=100)
-    pincode = models.CharField(max_length=6, db_index=True)
-    latitude = models.DecimalField(max_digits=9, decimal_places=6)
-    longitude = models.DecimalField(max_digits=9, decimal_places=6)
-    phone = models.CharField(max_length=20, null=True, blank=True)
-    hours = models.CharField(max_length=240, null=True, blank=True)
-    directions_url = models.TextField(null=True, blank=True)
-    is_active = models.BooleanField(default=True)
-    created_at = models.DateTimeField(auto_now_add=True)
-
-
 class TopicRoute(models.Model):
     topic = models.CharField(max_length=60, primary_key=True)
     recipient_email = models.EmailField(max_length=320)

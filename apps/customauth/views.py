@@ -37,7 +37,7 @@ from shared.security import (
     set_session_cookie,
 )
 
-logger = logging.getLogger("solara.auth")
+logger = logging.getLogger("zuko.auth")
 
 
 class CsrfTokenView(APIView):

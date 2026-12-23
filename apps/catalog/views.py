@@ -8,34 +8,31 @@ from apps.catalog.policies import (
     can_view_admin_catalog,
     require_catalog_write,
     require_contact_manage,
-    require_stores_write,
 )
 from apps.catalog.selectors import (
     check_pincode,
     get_product_by_slug,
     list_contact_messages,
     list_products,
-    list_stores,
 )
 from apps.catalog.serializers import (
     ContactMessageInputSerializer,
     ContactStatusUpdateSerializer,
     ProductInputSerializer,
-    StoreInputSerializer,
     VariantInputSerializer,
+    VariantUpdateSerializer,
 )
 from apps.catalog.services import (
     archive_product,
     attach_product_image,
     create_contact_message,
     create_product,
-    create_store,
     create_variant,
+    delete_product,
     delete_product_media,
-    disable_store,
+    delete_variant,
     update_contact_status,
     update_product,
-    update_store,
     update_variant,
 )
 from shared.authentication import CsrfProtectedMixin
@@ -92,57 +89,6 @@ class PincodeLookupView(APIView):
 
     def get(self, request, pincode: str):
         return Response(check_pincode(pincode=pincode))
-
-
-class StoresListCreateView(CsrfProtectedMixin, APIView):
-    def get(self, request):
-        city = request.query_params.get("city")
-        pincode = request.query_params.get("pincode")
-        store_type = request.query_params.get("store_type")
-        lat_raw = request.query_params.get("latitude")
-        lng_raw = request.query_params.get("longitude")
-        try:
-            latitude = float(lat_raw) if lat_raw is not None and lat_raw != "" else None
-            longitude = float(lng_raw) if lng_raw is not None and lng_raw != "" else None
-            limit = min(100, max(1, int(request.query_params.get("limit", "50"))))
-        except ValueError as exc:
-            raise DomainError(status_code=400, code="INVALID_QUERY", message="Invalid coordinates or limit.") from exc
-
-        return Response(
-            list_stores(
-                city=city,
-                pincode=pincode,
-                store_type=store_type,
-                latitude=latitude,
-                longitude=longitude,
-                limit=limit,
-            )
-        )
-
-    def post(self, request):
-        require_stores_write(request.user)
-        serializer = StoreInputSerializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-        return Response(create_store(data=serializer.validated_data), status=status.HTTP_201_CREATED)
-
-
-class AdminStoresListView(APIView):
-    def get(self, request):
-        require_stores_write(request.user)
-        return Response(list_stores(limit=100, active_only=False))
-
-
-class StoreDetailView(CsrfProtectedMixin, APIView):
-    def put(self, request, store_id):
-        require_stores_write(request.user)
-        serializer = StoreInputSerializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-        return Response(update_store(store_id=store_id, data=serializer.validated_data))
-
-    def delete(self, request, store_id):
-        require_stores_write(request.user)
-        disable_store(store_id=store_id)
-        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 class ContactSubmitView(CsrfProtectedMixin, APIView):
@@ -228,9 +174,30 @@ class AdminProductDetailView(CsrfProtectedMixin, APIView):
             )
         )
 
+    def patch(self, request, product_id):
+        actor = require_catalog_write(request.user)
+        serializer = ProductInputSerializer(data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        return Response(
+            update_product(
+                product_id=product_id,
+                data=serializer.validated_data,
+                actor=actor,
+                ip=get_client_ip(request),
+            )
+        )
+
     def delete(self, request, product_id):
         actor = require_catalog_write(request.user)
-        archive_product(product_id=product_id, actor=actor, ip=get_client_ip(request))
+        permanent = str(request.query_params.get("permanent", "")).strip().lower() in {
+            "1",
+            "true",
+            "yes",
+        }
+        if permanent:
+            delete_product(product_id=product_id, actor=actor, ip=get_client_ip(request))
+        else:
+            archive_product(product_id=product_id, actor=actor, ip=get_client_ip(request))
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
@@ -305,3 +272,21 @@ class AdminVariantUpdateView(CsrfProtectedMixin, APIView):
                 ip=get_client_ip(request),
             )
         )
+
+    def patch(self, request, variant_id):
+        actor = require_catalog_write(request.user)
+        serializer = VariantUpdateSerializer(data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        return Response(
+            update_variant(
+                variant_id=variant_id,
+                data=serializer.validated_data,
+                actor=actor,
+                ip=get_client_ip(request),
+            )
+        )
+
+    def delete(self, request, variant_id):
+        actor = require_catalog_write(request.user)
+        delete_variant(variant_id=variant_id, actor=actor, ip=get_client_ip(request))
+        return Response(status=status.HTTP_204_NO_CONTENT)

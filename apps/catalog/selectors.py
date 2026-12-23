@@ -1,8 +1,6 @@
-from math import asin, cos, radians, sin, sqrt
-
 from django.db.models import Q
 
-from apps.catalog.models import ContactMessage, Pincode, Product, ProductVariant, Store
+from apps.catalog.models import ContactMessage, Pincode, Product, ProductVariant
 from apps.inventory.selectors import get_available_qty, get_reserved_qty_map
 from shared.exceptions import DomainError
 
@@ -167,68 +165,6 @@ def check_pincode(*, pincode: str) -> dict:
         "delivery_days_min": row.delivery_days_min,
         "delivery_days_max": row.delivery_days_max,
     }
-
-
-def _distance_km(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
-    radius_km = 6371.0088
-    d_lat = radians(lat2 - lat1)
-    d_lng = radians(lng2 - lng1)
-    a = sin(d_lat / 2) ** 2 + cos(radians(lat1)) * cos(radians(lat2)) * sin(d_lng / 2) ** 2
-    return 2 * radius_km * asin(sqrt(a))
-
-
-def serialize_store(store: Store, distance_km: float | None = None) -> dict:
-    return {
-        "id": str(store.id),
-        "name": store.name,
-        "store_type": store.store_type,
-        "address": store.address,
-        "city": store.city,
-        "state": store.state,
-        "pincode": store.pincode,
-        "latitude": float(store.latitude),
-        "longitude": float(store.longitude),
-        "phone": store.phone,
-        "hours": store.hours,
-        "directions_url": store.directions_url,
-        "is_active": store.is_active,
-        "distance_km": round(distance_km, 2) if distance_km is not None else None,
-    }
-
-
-def list_stores(
-    *,
-    city: str | None = None,
-    pincode: str | None = None,
-    store_type: str | None = None,
-    latitude: float | None = None,
-    longitude: float | None = None,
-    limit: int = 50,
-    active_only: bool = True,
-) -> list[dict]:
-    qs = Store.objects.all()
-    if active_only:
-        qs = qs.filter(is_active=True)
-    if city:
-        qs = qs.filter(city__icontains=city.strip())
-    if pincode:
-        qs = qs.filter(pincode=pincode.strip())
-    if store_type:
-        qs = qs.filter(store_type=store_type)
-
-    stores = list(qs[:limit])
-    if latitude is not None and longitude is not None:
-        stores.sort(
-            key=lambda s: _distance_km(latitude, longitude, float(s.latitude), float(s.longitude))
-        )
-        return [
-            serialize_store(
-                s,
-                _distance_km(latitude, longitude, float(s.latitude), float(s.longitude)),
-            )
-            for s in stores
-        ]
-    return [serialize_store(s) for s in stores]
 
 
 def serialize_contact_message(msg: ContactMessage) -> dict:

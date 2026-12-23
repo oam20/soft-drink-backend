@@ -63,7 +63,7 @@ def finalize_paid_order(
         queue_email(
             to_email=order.guest_email,
             template="order_confirmation",
-            subject=f"SOLARA Order {order.order_no} Confirmed",
+            subject=f"ZUKO Order {order.order_no} Confirmed",
             payload={"order_no": order.order_no, "total_paise": order.total_paise},
         )
     broadcast_order_update(

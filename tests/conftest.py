@@ -2,7 +2,7 @@ import pytest
 from django.core.cache import cache
 from rest_framework.test import APIClient
 
-from apps.catalog.management.commands.seed_solara import seed_database
+from apps.catalog.management.commands.seed_zuko import seed_database
 
 
 @pytest.fixture(autouse=True)

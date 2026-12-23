@@ -45,19 +45,18 @@ class VariantInputSerializer(serializers.Serializer):
         return attrs
 
 
-class StoreInputSerializer(serializers.Serializer):
-    name = serializers.CharField(min_length=2, max_length=160)
-    store_type = serializers.ChoiceField(choices=["shop", "restaurant", "cafe", "flagship"], default="shop")
-    address = serializers.CharField(min_length=5, max_length=500)
-    city = serializers.CharField(min_length=2, max_length=100)
-    state = serializers.CharField(min_length=2, max_length=100)
-    pincode = serializers.RegexField(r"^[1-9][0-9]{5}$")
-    latitude = serializers.DecimalField(max_digits=9, decimal_places=6, min_value=-90, max_value=90)
-    longitude = serializers.DecimalField(max_digits=9, decimal_places=6, min_value=-180, max_value=180)
-    phone = serializers.CharField(max_length=20, required=False, allow_null=True, allow_blank=True)
-    hours = serializers.CharField(max_length=240, required=False, allow_null=True, allow_blank=True)
-    directions_url = serializers.CharField(max_length=1000, required=False, allow_null=True, allow_blank=True)
-    is_active = serializers.BooleanField(default=True)
+class VariantUpdateSerializer(serializers.Serializer):
+    sku = serializers.CharField(min_length=2, max_length=64, required=False)
+    label = serializers.CharField(min_length=2, max_length=120, required=False)
+    size_ml = serializers.IntegerField(min_value=1, required=False)
+    pack_qty = serializers.IntegerField(min_value=1, required=False)
+    mrp_paise = serializers.IntegerField(min_value=1, required=False)
+    price_paise = serializers.IntegerField(min_value=1, required=False)
+    low_stock_threshold = serializers.IntegerField(min_value=0, required=False)
+    weight_g = serializers.IntegerField(min_value=1, required=False, allow_null=True)
+    barcode = serializers.CharField(max_length=64, required=False, allow_null=True, allow_blank=True)
+    is_active = serializers.BooleanField(required=False)
+    sort_order = serializers.IntegerField(required=False)
 
 
 class ContactMessageInputSerializer(serializers.Serializer):
