@@ -39,14 +39,19 @@ def _parse_database(url: str) -> dict:
                 if k == "sslmode":
                     options["sslmode"] = v
 
+    port = str(parsed.port or 5432)
+    # Disable psycopg3 automatic prepared statements when using PgBouncer / Supabase Transaction Pooler (port 6543)
+    if port == "6543":
+        options.setdefault("prepare_threshold", None)
+
     return {
         "ENGINE": "django.db.backends.postgresql",
         "NAME": unquote(parsed.path.lstrip("/") or "postgres"),
         "USER": unquote(parsed.username or ""),
         "PASSWORD": unquote(parsed.password or ""),
         "HOST": parsed.hostname or "localhost",
-        "PORT": str(parsed.port or 5432),
-        "CONN_MAX_AGE": 60,
+        "PORT": port,
+        "CONN_MAX_AGE": int(os.getenv("DB_CONN_MAX_AGE", "0")),
         "DISABLE_SERVER_SIDE_CURSORS": True,
         "OPTIONS": options,
     }
