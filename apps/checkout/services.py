@@ -78,6 +78,13 @@ def build_checkout_quote(*, cart, shipping_address: dict) -> dict:
 
 @transaction.atomic
 def create_checkout(*, cart, user, data: dict, idempotency_key: str | None) -> dict:
+    if not user or not getattr(user, "is_authenticated", False):
+        raise DomainError(
+            status_code=401,
+            code="AUTH_REQUIRED",
+            message="Please sign in before placing an order.",
+        )
+
     if idempotency_key:
         existing_order = (
             Order.objects.prefetch_related("payments")
@@ -210,6 +217,10 @@ def create_checkout(*, cart, user, data: dict, idempotency_key: str | None) -> d
         note=f"Order created awaiting payment ({rzp_order_id})",
         actor=user if (user and getattr(user, "is_authenticated", False)) else None,
     )
+
+    # Remove ordered products from the cart immediately once the order is placed
+    ordered_variant_ids = [line["variant"].id for line in snapshot_lines]
+    cart.items.filter(variant_id__in=ordered_variant_ids).delete()
 
     return {
         "order_no": order.order_no,

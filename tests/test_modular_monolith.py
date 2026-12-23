@@ -159,6 +159,31 @@ def test_cart_merge_quote_checkout_webhook_invoice_and_celery_expiry(api_client)
     assert add_res.json()["summary"]["shipping_paise"] == 4900
     assert add_res.json()["summary"]["free_shipping_remaining_paise"] == 13900
 
+    # Guest cannot quote or place an order without signing in
+    guest_shipping = {
+        "full_name": "Guest Buyer",
+        "phone": "9820044556",
+        "line1": "12 Marine Drive",
+        "city": "Mumbai",
+        "state": "Maharashtra",
+        "state_code": "27",
+        "pincode": "400001",
+    }
+    guest_quote = api_client.post(
+        "/api/v1/checkout/quote",
+        {"contact": {"email": "guest@example.com", "phone": "9820044556"}, "shipping_address": guest_shipping},
+        format="json",
+        HTTP_X_CSRF_TOKEN=csrf,
+    )
+    assert guest_quote.status_code == 401
+    guest_checkout = api_client.post(
+        "/api/v1/checkout",
+        {"contact": {"email": "guest@example.com", "phone": "9820044556"}, "shipping_address": guest_shipping},
+        format="json",
+        HTTP_X_CSRF_TOKEN=csrf,
+    )
+    assert guest_checkout.status_code == 401
+
     # Login merges guest cart
     _login(api_client, csrf, "consumer@solara.example", "ConsumerSolara#2026!")
     cart = api_client.get("/api/v1/cart").json()
@@ -208,6 +233,11 @@ def test_cart_merge_quote_checkout_webhook_invoice_and_celery_expiry(api_client)
     assert c1.json()["order_no"] == c2.json()["order_no"]
     order_no = c1.json()["order_no"]
     rzp_order_id = c1.json()["razorpay_order_id"]
+
+    # Ordered products are removed from the cart immediately after order placement
+    post_order_cart = api_client.get("/api/v1/cart")
+    assert post_order_cart.status_code == 200
+    assert post_order_cart.json()["items"] == []
 
     # Webhook verification + replay idempotency
     wh_body = json.dumps(

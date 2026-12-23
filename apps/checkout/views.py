@@ -6,6 +6,7 @@ from rest_framework.views import APIView
 from apps.cart.services import resolve_cart
 from apps.checkout.serializers import CheckoutRequestSerializer
 from apps.checkout.services import build_checkout_quote, create_checkout
+from apps.customauth.policies import require_authenticated
 from shared.authentication import CsrfProtectedMixin
 from shared.rate_limit import rate_limiter
 from shared.security import get_client_ip
@@ -13,6 +14,7 @@ from shared.security import get_client_ip
 
 class CheckoutView(CsrfProtectedMixin, APIView):
     def post(self, request):
+        user = require_authenticated(request.user)
         ip = get_client_ip(request)
         rate_limiter.check(f"checkout:{ip}", limit=25, window_seconds=300)
 
@@ -21,12 +23,12 @@ class CheckoutView(CsrfProtectedMixin, APIView):
 
         raw_cart = request.COOKIES.get(settings.CART_COOKIE_NAME)
         cart, _ = resolve_cart(
-            user=request.user, raw_cart_token=raw_cart, create_if_missing=False
+            user=user, raw_cart_token=raw_cart, create_if_missing=False
         )
         idempotency_key = request.headers.get("Idempotency-Key")
         payload = create_checkout(
             cart=cart,
-            user=request.user,
+            user=user,
             data=serializer.validated_data,
             idempotency_key=idempotency_key,
         )
@@ -35,6 +37,7 @@ class CheckoutView(CsrfProtectedMixin, APIView):
 
 class CheckoutQuoteView(CsrfProtectedMixin, APIView):
     def post(self, request):
+        user = require_authenticated(request.user)
         ip = get_client_ip(request)
         rate_limiter.check(f"quote:{ip}", limit=40, window_seconds=300)
 
@@ -43,7 +46,7 @@ class CheckoutQuoteView(CsrfProtectedMixin, APIView):
 
         raw_cart = request.COOKIES.get(settings.CART_COOKIE_NAME)
         cart, _ = resolve_cart(
-            user=request.user, raw_cart_token=raw_cart, create_if_missing=False
+            user=user, raw_cart_token=raw_cart, create_if_missing=False
         )
         return Response(
             build_checkout_quote(
