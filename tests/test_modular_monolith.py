@@ -343,3 +343,23 @@ def test_asgi_websocket_order_tracking_consumer(transactional_db):
         await communicator.disconnect()
 
     async_to_sync(_run)()
+
+
+def test_batch_duo_cart_add_single_request(api_client):
+    csrf = _csrf(api_client)
+    res = api_client.post(
+        "/api/v1/cart/items",
+        {
+            "items": [
+                {"sku": "ZUK-LEM-300-01", "qty": 1},
+                {"sku": "ZUK-CRN-300-01", "qty": 1},
+            ]
+        },
+        format="json",
+        HTTP_X_CSRF_TOKEN=csrf,
+    )
+    assert res.status_code == 200
+    body = res.json()
+    skus = {item["sku"] for item in body["items"]}
+    assert skus == {"ZUK-LEM-300-01", "ZUK-CRN-300-01"}
+    assert body["summary"]["subtotal_paise"] == 24000

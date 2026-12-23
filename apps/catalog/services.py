@@ -1,3 +1,4 @@
+from django.core.cache import cache
 from django.db import transaction
 
 from apps.authorization.services import record_audit
@@ -32,6 +33,11 @@ DEFAULT_TOPIC_ROUTES = {
 }
 
 
+def invalidate_catalog_cache() -> None:
+    current = cache.get("catalog:ver", 1)
+    cache.set("catalog:ver", int(current) + 1)
+
+
 @transaction.atomic
 def create_product(*, data: dict, actor, ip: str | None = None) -> dict:
     if Product.objects.filter(slug=data["slug"]).exists():
@@ -62,6 +68,7 @@ def create_product(*, data: dict, actor, ip: str | None = None) -> dict:
         after={"slug": product.slug, "name": product.name, "status": product.status},
         ip=ip,
     )
+    invalidate_catalog_cache()
     return serialize_product(product, include_inactive_variants=True, include_admin_stock=True)
 
 
@@ -97,6 +104,7 @@ def update_product(*, product_id, data: dict, actor, ip: str | None = None) -> d
         after={"slug": product.slug, "name": product.name, "status": product.status},
         ip=ip,
     )
+    invalidate_catalog_cache()
     return serialize_product(product, include_inactive_variants=True, include_admin_stock=True)
 
 
@@ -117,6 +125,7 @@ def archive_product(*, product_id, actor, ip: str | None = None) -> None:
         after={"status": Product.STATUS_ARCHIVED},
         ip=ip,
     )
+    invalidate_catalog_cache()
 
 
 @transaction.atomic
@@ -173,6 +182,7 @@ def attach_product_image(
         ip=ip,
     )
     refreshed = Product.objects.prefetch_related("media", "variants").get(id=product.id)
+    invalidate_catalog_cache()
     return serialize_product(refreshed, include_inactive_variants=True, include_admin_stock=True)
 
 
@@ -205,6 +215,7 @@ def delete_product_media(*, product_id, media_id, actor, ip: str | None = None) 
     delete_product_image_from_supabase(url=removed_url)
 
     refreshed = Product.objects.prefetch_related("media", "variants").get(id=product.id)
+    invalidate_catalog_cache()
     return serialize_product(refreshed, include_inactive_variants=True, include_admin_stock=True)
 
 
@@ -241,6 +252,7 @@ def create_variant(*, product_id, data: dict, actor, ip: str | None = None) -> d
         after={"sku": variant.sku, "price_paise": variant.price_paise},
         ip=ip,
     )
+    invalidate_catalog_cache()
     return serialize_variant(variant, include_admin_stock=True)
 
 
@@ -265,6 +277,7 @@ def update_variant(*, variant_id, data: dict, actor, ip: str | None = None) -> d
         after={"sku": variant.sku, "price_paise": variant.price_paise, "is_active": variant.is_active},
         ip=ip,
     )
+    invalidate_catalog_cache()
     return serialize_variant(variant, include_admin_stock=True)
 
 

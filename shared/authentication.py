@@ -29,11 +29,12 @@ class CookieSessionAuthentication(BaseAuthentication):
         if session.expires_at <= now or session.absolute_expires_at <= now:
             return None
 
-        # Sliding session extension capped by absolute expiry
-        sliding = now + timedelta(days=settings.SESSION_TTL_DAYS)
-        session.last_seen_at = now
-        session.expires_at = min(sliding, session.absolute_expires_at)
-        session.save(update_fields=["last_seen_at", "expires_at"])
+        # Throttle sliding-session DB writes so read/cart taps avoid redundant UPDATE round-trips
+        if not session.last_seen_at or (now - session.last_seen_at) >= timedelta(minutes=5):
+            sliding = now + timedelta(days=settings.SESSION_TTL_DAYS)
+            session.last_seen_at = now
+            session.expires_at = min(sliding, session.absolute_expires_at)
+            session.save(update_fields=["last_seen_at", "expires_at"])
 
         return (session.user, session)
 

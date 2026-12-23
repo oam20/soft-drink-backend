@@ -44,6 +44,8 @@ def _parse_database(url: str) -> dict:
     if port == "6543":
         options.setdefault("prepare_threshold", None)
 
+    default_conn_max_age = "0" if port == "5432" else "60"
+
     return {
         "ENGINE": "django.db.backends.postgresql",
         "NAME": unquote(parsed.path.lstrip("/") or "postgres"),
@@ -51,7 +53,7 @@ def _parse_database(url: str) -> dict:
         "PASSWORD": unquote(parsed.password or ""),
         "HOST": parsed.hostname or "localhost",
         "PORT": port,
-        "CONN_MAX_AGE": int(os.getenv("DB_CONN_MAX_AGE", "0")),
+        "CONN_MAX_AGE": int(os.getenv("DB_CONN_MAX_AGE", default_conn_max_age)),
         "DISABLE_SERVER_SIDE_CURSORS": True,
         "OPTIONS": options,
     }

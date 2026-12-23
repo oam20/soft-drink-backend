@@ -1,3 +1,4 @@
+from django.core.cache import cache
 from rest_framework import status
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.response import Response
@@ -54,6 +55,17 @@ class PublicProductListView(APIView):
         except ValueError:
             page_size = 20
         q = request.query_params.get("q")
+        if not q:
+            ver = cache.get("catalog:ver", 1)
+            cache_key = f"catalog:list:{ver}:{page}:{page_size}"
+            cached = cache.get(cache_key)
+            if cached is not None:
+                return Response(cached)
+            items, total = list_products(page=page, page_size=page_size, q=q, active_only=True)
+            payload = {"data": items, "meta": {"page": page, "page_size": page_size, "total": total}}
+            cache.set(cache_key, payload, timeout=30)
+            return Response(payload)
+
         items, total = list_products(page=page, page_size=page_size, q=q, active_only=True)
         return Response(
             {"data": items, "meta": {"page": page, "page_size": page_size, "total": total}}
@@ -63,6 +75,15 @@ class PublicProductListView(APIView):
 class PublicProductDetailView(APIView):
     def get(self, request, slug: str):
         include_inactive = can_view_admin_catalog(request.user)
+        if not include_inactive:
+            ver = cache.get("catalog:ver", 1)
+            cache_key = f"catalog:slug:{ver}:{slug}"
+            cached = cache.get(cache_key)
+            if cached is not None:
+                return Response(cached)
+            payload = get_product_by_slug(slug=slug, include_inactive=False)
+            cache.set(cache_key, payload, timeout=30)
+            return Response(payload)
         return Response(get_product_by_slug(slug=slug, include_inactive=include_inactive))
 
 

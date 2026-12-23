@@ -7,5 +7,9 @@ class CartAddItemSerializer(serializers.Serializer):
     qty = serializers.IntegerField(min_value=1, max_value=999, default=1)
 
 
+class CartAddBatchSerializer(serializers.Serializer):
+    items = CartAddItemSerializer(many=True, min_length=1, max_length=20)
+
+
 class CartUpdateQtySerializer(serializers.Serializer):
     qty = serializers.IntegerField(min_value=0, max_value=999)
